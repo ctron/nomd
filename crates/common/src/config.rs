@@ -158,6 +158,8 @@ pub struct ClientConfig {
     pub spool_dir: Option<PathBuf>,
     /// Send prompts (truncated) to name sessions and show where they are.
     pub send_prompts: bool,
+    /// Send the agents' session recaps ("last known state").
+    pub send_recaps: bool,
     pub agents: BTreeMap<String, AgentConfig>,
 }
 
@@ -193,6 +195,7 @@ impl Default for ClientConfig {
             timeout: Duration::from_secs(2),
             spool_dir: None,
             send_prompts: true,
+            send_recaps: true,
             agents,
         }
     }
@@ -212,6 +215,8 @@ timeout = "2s"
 # spool_dir = "/path/to/spool"
 # Send prompts (truncated) to name sessions and show where they are
 send_prompts = true
+# Send the agents' session recaps (shown as "last known state")
+send_recaps = true
 
 [agents.claude]
 resume_cmd = "claude --resume {session_id}"

@@ -91,7 +91,7 @@ string_enum!(
 
 pub const DEFAULT_NODE_W: f64 = 220.0;
 pub const DEFAULT_NODE_H: f64 = 96.0;
-pub const SESSION_NODE_H: f64 = 132.0;
+pub const SESSION_NODE_H: f64 = 172.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
@@ -364,6 +364,12 @@ pub struct Session {
     pub started_at: DateTime<Utc>,
     pub last_activity_at: DateTime<Utc>,
     pub todos: Vec<Todo>,
+    /// Last known state: the agent's own recap of the session (e.g. Claude
+    /// Code's "recap" shown when returning to a session)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recap: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recap_at: Option<DateTime<Utc>>,
     pub version: i64,
 }
 
@@ -404,6 +410,12 @@ pub struct SessionReport {
     /// Replaces the todo list when present
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todos: Option<Vec<Todo>>,
+    /// The agent's latest recap; only stored if newer than the current one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recap: Option<String>,
+    /// When the recap was written (default: the time of the report)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recap_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_cmd: Option<String>,
     /// Name of the reported event, for the activity log (e.g. `prompt`, `stop`)

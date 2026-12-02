@@ -30,10 +30,16 @@ async fn handle(config_path: Option<PathBuf>, agent: &str) -> anyhow::Result<()>
         let opts = hooks::HookOptions {
             send_prompts: client.config.send_prompts,
         };
-        match adapter.parse(&payload, &opts) {
-            Some(r) => r,
-            None => return Ok(()),
+        let Some(mut r) = adapter.parse(&payload, &opts) else {
+            return Ok(());
+        };
+        if client.config.send_recaps
+            && let Some((recap, at)) = adapter.recap(&payload)
+        {
+            r.recap = Some(recap);
+            r.recap_at = Some(at);
         }
+        r
     };
     spool::deliver(&client, super::report::enrich(&client, report)).await
 }

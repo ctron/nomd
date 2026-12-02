@@ -40,6 +40,11 @@ nomd stores how to resume the session (`claude --resume <id>`) and where it ran.
   with matcher `TodoWrite`). If your Claude Code version uses a different todo
   tool, add its name to the matcher; any tool input with a `todos` array
   (`content` + `status`) is understood.
+- The last known state is Claude's recap (the summary shown when you return to
+  a session; `away_summary` entries in the transcript). Every hook call reads
+  the newest one from the end of the transcript, so it reaches nomd with the
+  next event (a notification, your next prompt, or the end of the session).
+  Set `send_recaps = false` to keep recaps on the machine.
 - Resume a session from any machine: `nomd resume <id>` runs it in place when
   it is on this machine, and prints the `ssh` command otherwise.
 

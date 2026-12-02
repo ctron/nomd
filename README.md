@@ -40,7 +40,9 @@ nomd agent init claude   # hooks + MCP server, see `--help` for scopes
 ```
 New sessions appear in the **Sessions** inbox of a desk; place them on the desk
 and connect them to the work they belong to. Their state, todos, machine,
-directory and branch update live.
+directory and branch update live. The agent's own recap of the session (for
+Claude Code, the recap it shows when you come back) is kept as the session's
+**last known state**, so you can see where it stood even after the machine is off.
 
 ```sh
 nomd sessions        # list sessions

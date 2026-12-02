@@ -147,6 +147,7 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
                     {s.machine.clone()}
                     {s.git_branch.clone().map(|b| format!(" · {b}"))}
                 </div>
+                {s.recap.clone().map(|r| { let t = r.clone(); view! { <div class="recap clamp" title=t>{r}</div> } })}
                 {(total > 0)
                     .then(|| {
                         view! {
@@ -193,6 +194,18 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                         <span class=state_class(s.state)>{s.state.as_str()}</span>
                         <span class="muted small">{move || format!("active {}", ago(at, now.get()))}</span>
                     </div>
+                    {s.recap.clone().map(|r| {
+                        let rat = s.recap_at;
+                        view! {
+                            <div class="recap">
+                                <div class="recap-head">
+                                    "Last known state"
+                                    {rat.map(|t| view! { <span>{move || format!(" · {}", ago(t, now.get()))}</span> })}
+                                </div>
+                                {r}
+                            </div>
+                        }
+                    })}
                     <dl>
                         <dt>"Machine"</dt>
                         <dd>{s.machine.clone()}</dd>

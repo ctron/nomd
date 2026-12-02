@@ -19,6 +19,8 @@ pub struct Model {
     pub resume_cmd: Option<String>,
     pub started_at: ChronoDateTimeUtc,
     pub last_activity_at: ChronoDateTimeUtc,
+    pub recap: Option<String>,
+    pub recap_at: Option<ChronoDateTimeUtc>,
     pub version: i64,
 }
 

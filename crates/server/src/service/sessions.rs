@@ -82,6 +82,8 @@ fn to_api(s: agent_session::Model, machine: String, todos: Vec<Todo>) -> Session
         started_at: s.started_at,
         last_activity_at: s.last_activity_at,
         todos,
+        recap: s.recap,
+        recap_at: s.recap_at,
         version: s.version,
     }
 }
@@ -167,6 +169,15 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
     };
 
     let current_title = existing.as_ref().and_then(|s| s.title.clone());
+    // recaps carry their own time: keep the newest, whatever order they arrive in
+    if let Some(recap) = clip_opt(r.recap, 20_000) {
+        let recap_at = std::cmp::min(r.recap_at.unwrap_or(at), now);
+        let current = existing.as_ref().and_then(|s| s.recap_at);
+        if current.is_none_or(|c| recap_at > c) {
+            am.recap = Set(Some(recap));
+            am.recap_at = Set(Some(recap_at));
+        }
+    }
     if let Some(v) = clip_opt(r.cwd, 1000) {
         am.cwd = Set(Some(v));
     }

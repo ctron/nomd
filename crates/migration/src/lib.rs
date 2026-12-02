@@ -4,6 +4,7 @@ mod m0001_auth;
 mod m0002_desk;
 mod m0003_refs;
 mod m0004_sessions;
+mod m0005_recap;
 
 pub struct Migrator;
 
@@ -15,6 +16,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0002_desk::Migration),
             Box::new(m0003_refs::Migration),
             Box::new(m0004_sessions::Migration),
+            Box::new(m0005_recap::Migration),
         ]
     }
 }

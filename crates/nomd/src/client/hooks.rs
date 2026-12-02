@@ -1,7 +1,10 @@
 //! Mapping the hook payloads of coding agents to session reports.
 
+use chrono::{DateTime, Utc};
 use nomd_common::api::{SessionReport, SessionState, Todo, TodoStatus};
 use serde_json::Value;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 
 /// Options that affect what is reported.
 pub struct HookOptions {
@@ -14,6 +17,11 @@ pub trait AgentAdapter {
     fn agent(&self) -> &'static str;
     /// `None`: nothing worth reporting.
     fn parse(&self, payload: &Value, opts: &HookOptions) -> Option<SessionReport>;
+    /// The agent's latest own recap of the session ("last known state"),
+    /// with the time it was written.
+    fn recap(&self, _payload: &Value) -> Option<(String, DateTime<Utc>)> {
+        None
+    }
 }
 
 pub fn adapter(name: &str) -> Option<Box<dyn AgentAdapter>> {
@@ -109,6 +117,34 @@ impl AgentAdapter for ClaudeCode {
         }
         Some(r)
     }
+
+    /// Claude Code writes its recap ("while you were away") into the
+    /// transcript as a `system` entry with subtype `away_summary`.
+    fn recap(&self, v: &Value) -> Option<(String, DateTime<Utc>)> {
+        claude_recap(Path::new(&str_field(v, "transcript_path")?))
+    }
+}
+
+/// How much of the end of a transcript is searched for the latest recap.
+const TRANSCRIPT_TAIL: u64 = 2 * 1024 * 1024;
+
+/// The latest `away_summary` in the tail of a Claude Code transcript.
+pub fn claude_recap(path: &Path) -> Option<(String, DateTime<Utc>)> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(TRANSCRIPT_TAIL))).ok()?;
+    let mut buf = Vec::new();
+    f.take(TRANSCRIPT_TAIL).read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    text.lines().rev().filter(|l| l.contains("away_summary")).find_map(|line| {
+        let e: Value = serde_json::from_str(line).ok()?;
+        if e.get("type")?.as_str()? != "system" || e.get("subtype")?.as_str()? != "away_summary" {
+            return None;
+        }
+        let content = str_field(&e, "content")?.trim().to_string();
+        let at = str_field(&e, "timestamp")?.parse().ok()?;
+        (!content.is_empty()).then_some((content, at))
+    })
 }
 
 #[cfg(test)]
@@ -162,5 +198,30 @@ mod tests {
         let r = parse(with(json!({"hook_event_name": "SessionEnd", "reason": "logout"}))).unwrap();
         assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Ended), Some("end:logout")));
         assert!(parse(json!({"hook_event_name": "Stop"})).is_none(), "no session id");
+    }
+
+    #[test]
+    fn claude_recap_from_transcript() {
+        let dir = std::env::temp_dir().join(format!("nomd-recap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        let lines = [
+            r#"{"type":"user","message":{"content":"talk about away_summary"}}"#,
+            r#"{"type":"system","subtype":"away_summary","content":"Old recap.","timestamp":"2026-12-02T15:10:56.781Z"}"#,
+            r#"{"type":"system","subtype":"away_summary","content":"Building nomd; next: adapters.","timestamp":"2026-12-02T15:16:37.207Z"}"#,
+            r#"{"type":"assistant","message":{"content":"mentions away_summary too"}}"#,
+            "{broken",
+        ];
+        std::fs::write(&path, lines.join("\n")).unwrap();
+        let (text, at) = claude_recap(&path).unwrap();
+        assert_eq!(text, "Building nomd; next: adapters.");
+        assert_eq!(at.to_rfc3339(), "2026-12-02T15:16:37.207+00:00");
+        let payload = json!({"transcript_path": path});
+        assert_eq!(ClaudeCode.recap(&payload).unwrap().0, text);
+
+        std::fs::write(&path, lines[0]).unwrap();
+        assert!(claude_recap(&path).is_none());
+        assert!(claude_recap(&dir.join("missing.jsonl")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

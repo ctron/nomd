@@ -78,6 +78,26 @@ async fn machine_login_and_reports() {
     let s4: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s4.state, SessionState::Ended);
 
+    // recaps: the newest one wins, a repeated or older one changes nothing
+    let t1 = Utc::now() - Duration::minutes(5);
+    let recap = |text: &str, at| {
+        test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "recap": text, "recap_at": at}))
+            .to_request()
+    };
+    let r: Session = test::call_and_read_body_json(&app, recap("Schema done; next: the API.", t1)).await;
+    assert_eq!(r.recap.as_deref(), Some("Schema done; next: the API."));
+    assert_eq!(r.recap_at, Some(t1));
+    let r: Session = test::call_and_read_body_json(&app, recap("An older recap", t1 - Duration::minutes(1))).await;
+    assert_eq!(r.recap.as_deref(), Some("Schema done; next: the API."));
+    let r: Session = test::call_and_read_body_json(&app, recap("API done.", Utc::now())).await;
+    assert_eq!(r.recap.as_deref(), Some("API done."));
+    // reports without a recap keep it
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "event": "stop"})).to_request();
+    let r: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(r.recap.as_deref(), Some("API done."));
+
     // the same external id on another machine is another session
     let req = test::TestRequest::post().uri("/api/auth/machine-login")
         .set_json(json!({"username": "alice", "password": "correct horse", "machine": "desktop"}))
