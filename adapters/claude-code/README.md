@@ -33,3 +33,16 @@ nomd stores how to resume the session (`claude --resume <id>`) and where it ran.
   (`content` + `status`) is understood.
 - Resume a session from any machine: `nomd resume <id>` runs it in place when
   it is on this machine, and prints the `ssh` command otherwise.
+
+## MCP: let Claude use the desk
+
+`nomd mcp` is an MCP server (stdio) with tools to read the desk
+(`desk_overview`), create and update nodes, connect them, add references, and
+record a handoff note on the current session (`set_session_summary`).
+
+```sh
+claude mcp add nomd -- nomd mcp
+```
+
+The tools find "their" session by machine and working directory, so the hooks
+above should be set up too.

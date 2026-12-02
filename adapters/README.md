@@ -4,6 +4,7 @@
 |---|---|---|
 | Claude Code | hooks → `nomd hook claude` | [ready](claude-code) |
 | any | `nomd report …` or a `SessionReport` JSON piped into `nomd hook generic` | ready |
+| any MCP client | `nomd mcp` (stdio): desk tools + session handoff notes | ready |
 | opencode, Codex, Mistral Vibe | planned (phase 6) | – |
 
 A `SessionReport` (all fields but `agent` and `external_id` are optional):

@@ -42,6 +42,7 @@ directory and branch update live.
 nomd sessions        # list sessions
 nomd resume 12       # resume session 12 here, or print the ssh command for its machine
 nomd report --agent myagent --session-id abc --state idle   # report manually
+nomd mcp             # MCP server (stdio) for agents: desk tools and handoff notes
 ```
 
 ## Development

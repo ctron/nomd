@@ -21,3 +21,5 @@ chrono = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 toml = "1"
 directories = "6"
+rmcp = { version = "3", features = ["transport-io"] }
+schemars = "1"

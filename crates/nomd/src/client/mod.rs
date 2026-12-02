@@ -2,11 +2,15 @@
 
 pub mod git;
 pub mod hooks;
+pub mod mcp;
 pub mod spool;
 
 use anyhow::{Context, anyhow, bail};
 use nomd_common::{
-    api::{CreatedToken, ErrorBody, MachineLogin, Session, SessionReport},
+    api::{
+        CreatedToken, Desk, DeskSnapshot, Edge, ErrorBody, MachineLogin, NewEdge, NewNode, NewRef,
+        Node, Ref, Session, SessionReport, UpdateNode,
+    },
     config::{self as cfg, ClientConfig},
 };
 use std::path::{Path, PathBuf};
@@ -120,6 +124,56 @@ impl Client {
             return Err(error_message(resp).await);
         }
         Ok(resp.json().await?)
+    }
+
+    async fn send<B: serde::Serialize, T: serde::de::DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: &B,
+    ) -> anyhow::Result<T> {
+        let resp = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(self.token())
+            .header(nomd_common::api::ORIGIN_HEADER, "nomd-cli")
+            .json(body)
+            .send()
+            .await
+            .with_context(|| format!("connecting to {}", self.base))?;
+        if !resp.status().is_success() {
+            return Err(error_message(resp).await);
+        }
+        Ok(resp.json().await?)
+    }
+
+    pub async fn desks(&self) -> anyhow::Result<Vec<Desk>> {
+        self.get("/api/desks").await
+    }
+
+    pub async fn snapshot(&self, desk: i64) -> anyhow::Result<DeskSnapshot> {
+        self.get(&format!("/api/desks/{desk}/snapshot")).await
+    }
+
+    pub async fn node(&self, id: i64) -> anyhow::Result<Node> {
+        self.get(&format!("/api/nodes/{id}")).await
+    }
+
+    pub async fn create_node(&self, desk: i64, new: &NewNode) -> anyhow::Result<Node> {
+        self.send(reqwest::Method::POST, &format!("/api/desks/{desk}/nodes"), new).await
+    }
+
+    pub async fn update_node(&self, id: i64, upd: &UpdateNode) -> anyhow::Result<Node> {
+        self.send(reqwest::Method::PATCH, &format!("/api/nodes/{id}"), upd).await
+    }
+
+    pub async fn create_edge(&self, desk: i64, new: &NewEdge) -> anyhow::Result<Edge> {
+        self.send(reqwest::Method::POST, &format!("/api/desks/{desk}/edges"), new).await
+    }
+
+    pub async fn add_ref(&self, node: i64, url: &str) -> anyhow::Result<Ref> {
+        let body = NewRef { url: url.to_string() };
+        self.send(reqwest::Method::POST, &format!("/api/nodes/{node}/refs"), &body).await
     }
 
     pub async fn sessions(&self) -> anyhow::Result<Vec<Session>> {

@@ -49,6 +49,8 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
+    /// Run an MCP server on stdio, for coding agents to use the desk
+    Mcp,
     /// Resume a session in its directory (or print how to, on another machine)
     Resume {
         /// Session id (see `nomd sessions` or the web UI)
@@ -72,6 +74,11 @@ fn main() -> anyhow::Result<()> {
         Command::Report(args) => rt.block_on(cmd::report::run(cli.config, args)),
         Command::Hook { agent } => rt.block_on(cmd::hook::run(cli.config, agent)),
         Command::Sessions { all } => rt.block_on(cmd::sessions::list(cli.config, all)),
+        Command::Mcp => rt.block_on(async {
+            let path = client::config_path(cli.config);
+            let c = client::Client::new(client::load_config(&path)?)?;
+            client::mcp::serve(c).await
+        }),
         Command::Resume { id, print } => rt.block_on(cmd::resume::run(cli.config, id, print)),
     }
 }
