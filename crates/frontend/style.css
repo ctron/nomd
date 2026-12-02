@@ -130,7 +130,6 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .pill.status-doing { background: #dbe7ff; color: #1f4fbf; }
 .pill.status-blocked { background: #ffe1dc; color: #b3361f; }
 .pill.status-done { background: #dcf3e2; color: #1f7a3d; }
-.pill.blocked { background: #fff0cc; color: #8a5a00; }
 
 .toolbar {
   position: absolute; top: .75rem; left: .75rem; display: flex; gap: .5rem; align-items: center;

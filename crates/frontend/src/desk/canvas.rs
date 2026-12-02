@@ -8,9 +8,7 @@ use crate::api;
 use leptos::{ev, html, prelude::*, task::spawn_local};
 use nomd_common::{
     api::{EdgeKind, NewEdge, NewNode, Node, NodeKind, NodeStatus, UpdateNode},
-    desk::blocked_by_dependencies,
 };
-use std::collections::HashSet;
 use wasm_bindgen::JsCast;
 use web_sys::Element;
 
@@ -99,11 +97,6 @@ pub fn Canvas(
             (cy as f64 - r.top() - v.py) / v.zoom,
         )
     };
-
-    let blocked = Memo::new(move |_| {
-        let nodes: Vec<Node> = state.nodes.with(|m| m.values().map(|s| s.get()).collect());
-        state.edges.with(|e| blocked_by_dependencies(&nodes, e.values()))
-    });
 
     let on_pointerdown = move |ev: ev::PointerEvent| {
         if ev.button() != 0 {
@@ -349,7 +342,7 @@ pub fn Canvas(
                 <For
                     each=move || state.nodes.get().into_iter()
                     key=|(id, _)| *id
-                    children=move |(_, node)| view! { <NodeCard state node blocked /> }
+                    children=move |(_, node)| view! { <NodeCard state node /> }
                 />
             </div>
         </div>
@@ -384,7 +377,7 @@ fn EdgeLine(state: DeskState, edge: nomd_common::api::Edge) -> impl IntoView {
 }
 
 #[component]
-fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64>>) -> impl IntoView {
+fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
     let node = RwSignal::from(node);
     let id = node.with_untracked(|n| n.id);
 
@@ -401,9 +394,6 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64
         })
     };
     let status = move || node.with(|n| n.status);
-    let is_blocked = move || {
-        blocked.with(|b| b.contains(&id)) && status() != NodeStatus::Done
-    };
     let preview = move || {
         node.with(|n| n.body.trim().chars().take(2000).collect::<String>())
     };
@@ -421,12 +411,11 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64
         >
             {move || {
                 if node.with(|n| n.kind == NodeKind::Session) {
-                    view! { <super::session::SessionCardBody state node blocked=Signal::derive(is_blocked) /> }.into_any()
+                    view! { <super::session::SessionCardBody state node /> }.into_any()
                 } else {
                     view! {
                         <div class="node-head">
                             <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span>
-                            {move || is_blocked().then(|| view! { <span class="pill blocked">"waiting"</span> })}
                         </div>
                         <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
                         <div class="node-preview">{preview}</div>

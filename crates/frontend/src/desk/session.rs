@@ -117,7 +117,7 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
 
 /// The body of a session node on the canvas.
 #[component]
-pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>, blocked: Signal<bool>) -> impl IntoView {
+pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let now = now_signal();
     let session = Memo::new(move |_| node.with(|n| state.session_of(n)));
     move || match session.get() {
@@ -145,7 +145,6 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>, blocked: Signal<b
                             <span class=format!("pill status-{st}") title="Work status">{st.as_str()}</span>
                         })
                     }}
-                    {move || blocked.get().then(|| view! { <span class="pill blocked">"waiting"</span> })}
                     <span class="spacer"></span>
                     <span class="muted small">{move || ago(at, now.get())}</span>
                 </div>

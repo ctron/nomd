@@ -2,12 +2,9 @@
 //! the desk, and leave a handoff note on its own session.
 
 use super::Client;
-use nomd_common::{
-    api::{
-        DeskSnapshot, EdgeKind, NewEdge, NewNode, Node, NodeKind, NodeStatus, Session,
-        SessionReport, SessionState, UpdateNode,
-    },
-    desk::blocked_by_dependencies,
+use nomd_common::api::{
+    DeskSnapshot, EdgeKind, NewEdge, NewNode, Node, NodeKind, NodeStatus, Session, SessionReport,
+    SessionState, UpdateNode,
 };
 use rmcp::{
     ServiceExt,
@@ -44,8 +41,6 @@ pub struct CreateNodeArgs {
     pub title: String,
     /// Notes (Markdown)
     pub body: Option<String>,
-    /// todo, doing, blocked or done (default: todo)
-    pub status: Option<String>,
     /// Ids of nodes this new node depends on
     #[serde(default)]
     pub depends_on: Vec<i64>,
@@ -60,8 +55,6 @@ pub struct UpdateNodeArgs {
     pub title: Option<String>,
     /// Replaces the notes
     pub body: Option<String>,
-    /// todo, doing, blocked or done
-    pub status: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -88,12 +81,7 @@ pub struct SummaryArgs {
     pub title: Option<String>,
 }
 
-fn parse_status(s: &str) -> Result<NodeStatus, String> {
-    s.parse().map_err(|_| "status must be todo, doing, blocked or done".to_string())
-}
-
 fn describe_desk(out: &mut String, snap: &DeskSnapshot, sessions: &[Session]) {
-    let blocked = blocked_by_dependencies(&snap.nodes, &snap.edges);
     let title = |id: i64| {
         snap.nodes
             .iter()
@@ -109,9 +97,6 @@ fn describe_desk(out: &mut String, snap: &DeskSnapshot, sessions: &[Session]) {
     nodes.sort_by_key(|n| (n.status == NodeStatus::Done, n.id));
     for n in nodes {
         let mut line = format!("- #{} [{}] {}", n.id, n.status, n.title);
-        if blocked.contains(&n.id) {
-            line.push_str(" (waiting on dependencies)");
-        }
         if let Some(s) = n.session_id.and_then(|id| sessions.iter().find(|s| s.id == id)) {
             let (done, total) = s.todo_progress();
             let _ = write!(
@@ -183,7 +168,7 @@ impl NomdMcp {
         }
     }
 
-    #[tool(description = "Overview of the user's work: the nodes (tasks, notes, agent sessions) of one or all desks, with status, dependencies and references. Node ids are shown as #id.")]
+    #[tool(description = "Overview of the user's work: the nodes (tasks, notes, agent sessions) of one or all desks, with their status (set by the user), dependencies and references. Node ids are shown as #id.")]
     async fn desk_overview(&self, Parameters(arg): Parameters<DeskArg>) -> ToolResult {
         let desks = self.client.desks().await.map_err(err)?;
         let sessions = self.client.sessions().await.map_err(err)?;
@@ -201,12 +186,10 @@ impl NomdMcp {
 
     #[tool(description = "Create a task node on a desk, optionally depending on other nodes and with references.")]
     async fn create_node(&self, Parameters(a): Parameters<CreateNodeArgs>) -> ToolResult {
-        let status = a.status.as_deref().map(parse_status).transpose()?.unwrap_or_default();
         let new = NewNode {
             kind: NodeKind::Task,
             title: a.title,
             body: a.body.unwrap_or_default(),
-            status,
             ..Default::default()
         };
         let n = self.client.create_node(a.desk, &new).await.map_err(err)?;
@@ -226,18 +209,17 @@ impl NomdMcp {
         Ok(out)
     }
 
-    #[tool(description = "Update a node's title, notes or status (todo, doing, blocked, done).")]
+    #[tool(description = "Update a node's title or notes.")]
     async fn update_node(&self, Parameters(a): Parameters<UpdateNodeArgs>) -> ToolResult {
         let current = self.client.node(a.node).await.map_err(err)?;
         let upd = UpdateNode {
             version: Some(current.version),
             title: a.title,
             body: a.body,
-            status: a.status.as_deref().map(parse_status).transpose()?,
             ..Default::default()
         };
         let n = self.client.update_node(a.node, &upd).await.map_err(err)?;
-        Ok(format!("Node #{} is now [{}] {}.", n.id, n.status, n.title))
+        Ok(format!("Node #{} is now: {}.", n.id, n.title))
     }
 
     #[tool(description = "Connect two nodes on the same desk: `from` depends on `to` (default), or relates to it.")]
@@ -298,7 +280,7 @@ impl NomdMcp {
 #[tool_handler(
     router = self.tool_router,
     name = "nomd",
-    instructions = "nomd is the user's personal work desk: tasks and notes as nodes with dependencies, references to GitHub/JIRA, and the coding-agent sessions working on them. Use desk_overview to see what the user is working on; keep node statuses current; before finishing, record a handoff note with set_session_summary."
+    instructions = "nomd is the user's personal work desk: tasks and notes as nodes with dependencies, references to GitHub/JIRA, and the coding-agent sessions working on them. Use desk_overview to see what the user is working on; before finishing, record a handoff note with set_session_summary."
 )]
 impl rmcp::ServerHandler for NomdMcp {}
 

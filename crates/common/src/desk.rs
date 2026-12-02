@@ -1,6 +1,6 @@
 //! Desk logic shared by server and frontend.
 
-use crate::api::{Edge, EdgeKind, Node, NodeStatus};
+use crate::api::{Edge, EdgeKind};
 use std::collections::{HashMap, HashSet};
 
 /// Would adding `from depends_on to` create a dependency cycle?
@@ -26,48 +26,12 @@ pub fn creates_cycle(edges: &[Edge], from: i64, to: i64) -> bool {
     false
 }
 
-/// Nodes that wait on at least one unfinished dependency.
-pub fn blocked_by_dependencies<'a>(
-    nodes: impl IntoIterator<Item = &'a Node>,
-    edges: impl IntoIterator<Item = &'a Edge>,
-) -> HashSet<i64> {
-    let open: HashSet<i64> = nodes
-        .into_iter()
-        .filter(|n| n.status != NodeStatus::Done)
-        .map(|n| n.id)
-        .collect();
-    edges
-        .into_iter()
-        .filter(|e| e.kind == EdgeKind::DependsOn && open.contains(&e.to) && open.contains(&e.from))
-        .map(|e| e.from)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::NodeKind;
 
     fn dep(id: i64, from: i64, to: i64) -> Edge {
         Edge { id, desk_id: 1, from, to, kind: EdgeKind::DependsOn }
-    }
-
-    fn node(id: i64, status: NodeStatus) -> Node {
-        Node {
-            id,
-            desk_id: 1,
-            kind: NodeKind::Task,
-            title: String::new(),
-            body: String::new(),
-            status,
-            color: None,
-            x: 0.0,
-            y: 0.0,
-            w: 1.0,
-            h: 1.0,
-            session_id: None,
-            version: 1,
-        }
     }
 
     #[test]
@@ -84,13 +48,5 @@ mod tests {
         assert!(!creates_cycle(&rel, 3, 1));
         assert!(!creates_cycle(&rel, 2, 1));
         assert!(creates_cycle(&rel, 3, 2));
-    }
-
-    #[test]
-    fn blocked() {
-        let nodes = [node(1, NodeStatus::Todo), node(2, NodeStatus::Done), node(3, NodeStatus::Doing)];
-        let edges = [dep(1, 1, 2), dep(2, 3, 1)];
-        let b = blocked_by_dependencies(&nodes, &edges);
-        assert_eq!(b, HashSet::from([3]));
     }
 }
