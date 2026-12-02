@@ -1,0 +1,29 @@
+[package]
+name = "nomd-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nomd-common = { workspace = true, features = ["config"] }
+nomd-entity = { workspace = true }
+nomd-migration = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+sea-orm = { workspace = true }
+actix-web = { workspace = true, features = ["cookies", "secure-cookies"] }
+actix-session = { workspace = true }
+rust-embed = { workspace = true }
+argon2 = { workspace = true }
+rand = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+actix-web = { workspace = true, features = ["macros"] }
+serde_json = { workspace = true }

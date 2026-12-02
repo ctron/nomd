@@ -1,0 +1,10 @@
+[build]
+target = "index.html"
+dist = "dist"
+
+[serve]
+# `trunk serve` proxies the API to a locally running `nomd serve`
+port = 8081
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/api/"

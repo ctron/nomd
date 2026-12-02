@@ -1,0 +1,16 @@
+[package]
+name = "nomd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Personal work desk with linked AI coding sessions"
+
+[dependencies]
+nomd-common = { workspace = true, features = ["config"] }
+nomd-server = { workspace = true }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+clap = { workspace = true }
+rpassword = { workspace = true }

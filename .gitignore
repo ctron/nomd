@@ -1,0 +1,5 @@
+/target
+/crates/frontend/target
+/crates/frontend/dist
+/data
+/nomd.toml

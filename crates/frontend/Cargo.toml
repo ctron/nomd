@@ -1,0 +1,21 @@
+[package]
+name = "nomd-frontend"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+# built with trunk for wasm32-unknown-unknown, not part of the native workspace
+[workspace]
+
+[dependencies]
+nomd-common = { path = "../common" }
+leptos = { version = "0.8", features = ["csr"] }
+leptos_router = "0.8"
+gloo-net = { version = "0.6", features = ["http", "json"] }
+serde = { version = "1", features = ["derive"] }
+console_error_panic_hook = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

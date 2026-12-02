@@ -1,0 +1,10 @@
+[package]
+name = "nomd-entity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sea-orm = { workspace = true }
+serde = { workspace = true }
+chrono = { workspace = true }
