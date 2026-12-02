@@ -50,14 +50,10 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let stale = move || dirty.get() && node.with(|n| n.version) != base.get();
 
     let save = move || {
-        let color = color.get_untracked();
         let upd = UpdateNode {
             version: Some(base.get_untracked()),
             title: Some(title.get_untracked()),
             body: Some(body.get_untracked()),
-            status: Some(status.get_untracked()),
-            kind: Some(kind.get_untracked()),
-            color: Some((!color.is_empty()).then_some(color)),
             ..Default::default()
         };
         saving.set(true);
@@ -77,6 +73,27 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                 Err(e) => state.show_error(e.to_string()),
             }
             saving.set(false);
+        });
+    };
+
+    // status, kind and color apply right away; title and notes wait for Save
+    let apply = move |upd: UpdateNode| {
+        spawn_local(async move {
+            match api::update_node(id, upd).await {
+                Ok(n) => {
+                    if dirty.get_untracked() {
+                        // keep the unsaved title/notes, now based on this version
+                        base.set(n.version);
+                    } else {
+                        reset(&n);
+                    }
+                    state.upsert_node(n);
+                }
+                Err(e) => {
+                    state.show_error(e.to_string());
+                    reset(&node.get_untracked());
+                }
+            }
         });
     };
 
@@ -125,7 +142,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                             on:change=move |ev| {
                                 if let Ok(s) = event_target_value(&ev).parse() {
                                     status.set(s);
-                                    edited();
+                                    apply(UpdateNode { status: Some(s), ..Default::default() });
                                 }
                             }
                         >
@@ -142,7 +159,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                             on:change=move |ev| {
                                 if let Ok(k) = event_target_value(&ev).parse() {
                                     kind.set(k);
-                                    edited();
+                                    apply(UpdateNode { kind: Some(k), ..Default::default() });
                                 }
                             }
                         >
@@ -161,9 +178,11 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                                     let c = color.get();
                                     if c.len() == 7 { c } else { "#3b6fd8".into() }
                                 }
-                                on:input=move |ev| {
-                                    color.set(event_target_value(&ev));
-                                    edited();
+                                on:input=move |ev| color.set(event_target_value(&ev))
+                                on:change=move |ev| {
+                                    let c = event_target_value(&ev);
+                                    color.set(c.clone());
+                                    apply(UpdateNode { color: Some(Some(c)), ..Default::default() });
                                 }
                             />
                             <button
@@ -172,7 +191,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                                 title="No color"
                                 on:click=move |_| {
                                     color.set(String::new());
-                                    edited();
+                                    apply(UpdateNode { color: Some(None), ..Default::default() });
                                 }
                             >
                                 "×"

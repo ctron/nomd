@@ -10,7 +10,7 @@ use crate::{
 };
 use leptos::{prelude::*, task::spawn_local};
 use nomd_common::api::{
-    NewNode, Node, NodeKind, Session, SessionState, TodoStatus, UpdateSession,
+    NewNode, Node, NodeKind, NodeStatus, Session, SessionState, TodoStatus, UpdateSession,
 };
 
 /// Sessions that are not on this desk (and not archived), most recent first.
@@ -117,7 +117,7 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
 
 /// The body of a session node on the canvas.
 #[component]
-pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
+pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>, blocked: Signal<bool>) -> impl IntoView {
     let now = now_signal();
     let session = Memo::new(move |_| node.with(|n| state.session_of(n)));
     move || match session.get() {
@@ -138,7 +138,14 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
             view! {
                 <div class="node-head">
                     <span class="pill agent">{s.agent.clone()}</span>
-                    <span class=state_class(s.state)>{s.state.as_str()}</span>
+                    <span class=state_class(s.state) title="Agent state">{s.state.as_str()}</span>
+                    {move || {
+                        let st = node.with(|n| n.status);
+                        (st != NodeStatus::Todo).then(|| view! {
+                            <span class=format!("pill status-{st}") title="Work status">{st.as_str()}</span>
+                        })
+                    }}
+                    {move || blocked.get().then(|| view! { <span class="pill blocked">"waiting"</span> })}
                     <span class="spacer"></span>
                     <span class="muted small">{move || ago(at, now.get())}</span>
                 </div>

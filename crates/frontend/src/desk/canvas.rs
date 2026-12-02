@@ -33,7 +33,12 @@ enum Gesture {
     Pan { sx: f64, sy: f64, px: f64, py: f64 },
     Drag { id: i64, off_x: f64, off_y: f64, moved: bool },
     Connect { from: i64 },
+    Resize { id: i64, sx: f64, sy: f64, w: f64, h: f64, moved: bool },
 }
+
+/// Smallest card size when resizing (world units)
+const MIN_W: f64 = 120.0;
+const MIN_H: f64 = 56.0;
 
 fn closest(target: &Element, selector: &str) -> Option<Element> {
     target.closest(selector).ok().flatten()
@@ -100,7 +105,13 @@ pub fn Canvas(
         }
         let (wx, wy) = to_world(ev.client_x(), ev.client_y());
 
-        let g = if let Some(h) = closest(&target, "[data-handle]") {
+        let g = if let Some(r) = closest(&target, "[data-resize]") {
+            let Some(id) = id_attr(&r, "data-resize") else { return };
+            let Some(node) = state.node(id) else { return };
+            let node = node.get_untracked();
+            state.selection.set(Selection::Node(id));
+            Gesture::Resize { id, sx: wx, sy: wy, w: node.w, h: node.h, moved: false }
+        } else if let Some(h) = closest(&target, "[data-handle]") {
             let Some(from) = id_attr(&h, "data-handle") else { return };
             connect_line.set(Some((from, (wx, wy))));
             Gesture::Connect { from }
@@ -151,24 +162,40 @@ pub fn Canvas(
         Gesture::Connect { from } => {
             connect_line.set(Some((from, to_world(ev.client_x(), ev.client_y()))));
         }
+        Gesture::Resize { id, sx, sy, w, h, moved } => {
+            let Some(sig) = state.node(id) else { return };
+            if !moved {
+                state.dragging.set(Some(id));
+                gesture.set_value(Gesture::Resize { id, sx, sy, w, h, moved: true });
+            }
+            let (wx, wy) = to_world(ev.client_x(), ev.client_y());
+            sig.update(|n| {
+                n.w = (w + wx - sx).round().max(MIN_W);
+                n.h = (h + wy - sy).round().max(MIN_H);
+            });
+        }
     };
 
     let on_pointerup = move |ev: ev::PointerEvent| {
         let g = gesture.get_value();
         gesture.set_value(Gesture::None);
         match g {
-            Gesture::Drag { id, moved: true, .. } => {
+            Gesture::Drag { id, moved: true, .. } | Gesture::Resize { id, moved: true, .. } => {
                 state.dragging.set(None);
                 let Some(sig) = state.node(id) else { return };
                 let n = sig.get_untracked();
+                let upd = if matches!(g, Gesture::Resize { .. }) {
+                    UpdateNode { w: Some(n.w), h: Some(n.h), ..Default::default() }
+                } else {
+                    UpdateNode { x: Some(n.x), y: Some(n.y), ..Default::default() }
+                };
                 spawn_local(async move {
-                    let upd = UpdateNode { x: Some(n.x), y: Some(n.y), ..Default::default() };
                     match api::update_node(id, upd).await {
                         Ok(n) => state.upsert_node(n),
                         Err(e) => {
                             state.show_error(e.to_string());
                             if let Ok(n) = api::get_node(id).await {
-                                // force the server position back in
+                                // force the server position/size back in
                                 if let Some(sig) = state.node(id) {
                                     sig.set(n);
                                 }
@@ -349,7 +376,7 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64
         blocked.with(|b| b.contains(&id)) && status() != NodeStatus::Done
     };
     let preview = move || {
-        node.with(|n| n.body.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string())
+        node.with(|n| n.body.trim().chars().take(2000).collect::<String>())
     };
 
     view! {
@@ -365,7 +392,7 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64
         >
             {move || {
                 if node.with(|n| n.kind == NodeKind::Session) {
-                    view! { <super::session::SessionCardBody state node /> }.into_any()
+                    view! { <super::session::SessionCardBody state node blocked=Signal::derive(is_blocked) /> }.into_any()
                 } else {
                     view! {
                         <div class="node-head">
@@ -380,6 +407,7 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64
             }}
             <super::refs::RefChips state node_id=id />
             <div class="handle" data-handle=id title="Drag to another node to connect"></div>
+            <div class="resize" data-resize=id title="Drag to resize"></div>
         </div>
     }
 }
