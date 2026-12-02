@@ -244,14 +244,7 @@ fn EdgePanel(state: DeskState, id: i64) -> impl IntoView {
             .with(|m| m.get(&nid).map(|n| n.with(|n| n.title.clone())))
             .unwrap_or_else(|| "?".into())
     };
-    let delete = move |_| {
-        spawn_local(async move {
-            match api::delete_edge(id).await {
-                Ok(()) => state.remove_edge(id),
-                Err(e) => state.show_error(e.to_string()),
-            }
-        });
-    };
+    let delete = move |_| super::canvas::delete_edge(state, id);
 
     move || {
         edge().map(|e| {
@@ -270,7 +263,7 @@ fn EdgePanel(state: DeskState, id: i64) -> impl IntoView {
                     </p>
                     <div class="row">
                         <span class="spacer"></span>
-                        <button type="button" class="danger" on:click=delete>"Remove connection"</button>
+                        <button type="button" class="danger" title="Del" on:click=delete>"Remove connection"</button>
                     </div>
                 </aside>
             }

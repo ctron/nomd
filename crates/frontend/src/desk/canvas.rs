@@ -48,6 +48,16 @@ fn id_attr(el: &Element, attr: &str) -> Option<i64> {
     el.get_attribute(attr)?.parse().ok()
 }
 
+/// Delete a connection (also from other views, via the change feed).
+pub fn delete_edge(state: DeskState, id: i64) {
+    spawn_local(async move {
+        match api::delete_edge(id).await {
+            Ok(()) => state.remove_edge(id),
+            Err(e) => state.show_error(e.to_string()),
+        }
+    });
+}
+
 /// Create a node at the given world position and select it.
 pub fn create_node_at(state: DeskState, x: f64, y: f64) {
     spawn_local(async move {
@@ -236,6 +246,25 @@ pub fn Canvas(
         let (x, y) = to_world(ev.client_x(), ev.client_y());
         create_node_at(state, x, y);
     };
+
+    // Del removes the selected connection, unless typing in a field
+    let keys = window_event_listener(ev::keydown, move |ev| {
+        if ev.key() != "Delete" || ev.repeat() {
+            return;
+        }
+        let typing = ev
+            .target()
+            .and_then(|t| t.dyn_into::<Element>().ok())
+            .is_some_and(|el| closest(&el, "input, textarea, select, [contenteditable]").is_some());
+        if typing {
+            return;
+        }
+        if let Selection::Edge(id) = state.selection.get_untracked() {
+            ev.prevent_default();
+            delete_edge(state, id);
+        }
+    });
+    on_cleanup(move || keys.remove());
 
     let on_wheel = move |ev: ev::WheelEvent| {
         ev.prevent_default();
