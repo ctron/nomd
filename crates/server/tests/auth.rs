@@ -8,7 +8,7 @@ macro_rules! app {
     ($db:expr) => {
         test::init_service(
             App::new()
-                .app_data(web::Data::new(AppState { db: $db.clone() }))
+                .app_data(web::Data::new(AppState::new($db.clone(), &Default::default())))
                 .wrap(
                     SessionMiddleware::builder(CookieSessionStore::default(), Key::generate())
                         .cookie_secure(false)

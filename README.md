@@ -17,6 +17,14 @@ just build                      # trunk build + cargo build --release
 
 Open http://localhost:8080.
 
+## Using the desk
+
+- Double-click the canvas (or use **+ Node**) to add a node; click it to edit it in the side panel.
+- Drag the dot on a node's right edge onto another node to connect them. The toolbar picks
+  *depends on* (arrow, checked for cycles) or *relates to* (dashed).
+- Nodes depending on unfinished work show a *waiting* badge.
+- Every open tab is updated live; concurrent edits of the same node are detected (no silent overwrite).
+
 ## Development
 
 ```sh

@@ -1,4 +1,6 @@
 mod api;
+mod desk;
+mod live;
 mod pages;
 
 use leptos::prelude::*;
@@ -39,6 +41,7 @@ fn App() -> impl IntoView {
             <Routes fallback=|| view! { <main>"Not found"</main> }>
                 <Route path=path!("/login") view=pages::Login />
                 <Route path=path!("/") view=pages::Home />
+                <Route path=path!("/desk/:id") view=pages::Desk />
             </Routes>
         </Router>
     }

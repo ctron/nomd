@@ -1,0 +1,146 @@
+//! Client-side state of one desk, kept in sync via snapshots and change events.
+
+use leptos::prelude::*;
+use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    None,
+    Node(i64),
+    Edge(i64),
+}
+
+#[derive(Clone, Copy)]
+pub struct DeskState {
+    pub desk_id: i64,
+    pub desk: RwSignal<Option<Desk>>,
+    /// One signal per node, so moving a node only re-renders that node (and its edges).
+    pub nodes: RwSignal<BTreeMap<i64, ArcRwSignal<Node>>>,
+    pub edges: RwSignal<BTreeMap<i64, Edge>>,
+    pub selection: RwSignal<Selection>,
+    /// The node being dragged locally; remote position updates for it are ignored.
+    pub dragging: RwSignal<Option<i64>>,
+    pub error: RwSignal<Option<String>>,
+    pub deleted: RwSignal<bool>,
+}
+
+impl DeskState {
+    pub fn new(desk_id: i64) -> Self {
+        Self {
+            desk_id,
+            desk: RwSignal::new(None),
+            nodes: RwSignal::new(BTreeMap::new()),
+            edges: RwSignal::new(BTreeMap::new()),
+            selection: RwSignal::new(Selection::None),
+            dragging: RwSignal::new(None),
+            error: RwSignal::new(None),
+            deleted: RwSignal::new(false),
+        }
+    }
+
+    pub fn node(&self, id: i64) -> Option<ArcRwSignal<Node>> {
+        self.nodes.with_untracked(|m| m.get(&id).cloned())
+    }
+
+    pub fn show_error(&self, msg: impl Into<String>) {
+        self.error.set(Some(msg.into()));
+    }
+
+    /// Apply a node from the server. Versions only grow, so stale copies
+    /// (including echoes of our own changes) are ignored.
+    pub fn upsert_node(&self, n: Node) {
+        match self.node(n.id) {
+            Some(sig) => {
+                let cur = sig.get_untracked();
+                if n.version <= cur.version {
+                    return;
+                }
+                if self.dragging.get_untracked() == Some(n.id) {
+                    sig.set(Node { x: cur.x, y: cur.y, ..n });
+                } else {
+                    sig.set(n);
+                }
+            }
+            None => self.nodes.update(|m| {
+                m.insert(n.id, ArcRwSignal::new(n));
+            }),
+        }
+    }
+
+    pub fn remove_node(&self, id: i64) {
+        self.nodes.update(|m| {
+            m.remove(&id);
+        });
+        self.edges.update(|m| m.retain(|_, e| e.from != id && e.to != id));
+        if self.selection.get_untracked() == Selection::Node(id) {
+            self.selection.set(Selection::None);
+        }
+    }
+
+    pub fn upsert_edge(&self, e: Edge) {
+        if self.edges.with_untracked(|m| m.get(&e.id) == Some(&e)) {
+            return;
+        }
+        self.edges.update(|m| {
+            m.insert(e.id, e);
+        });
+    }
+
+    pub fn remove_edge(&self, id: i64) {
+        if self.edges.with_untracked(|m| !m.contains_key(&id)) {
+            return;
+        }
+        self.edges.update(|m| {
+            m.remove(&id);
+        });
+        if self.selection.get_untracked() == Selection::Edge(id) {
+            self.selection.set(Selection::None);
+        }
+    }
+
+    pub fn apply_snapshot(&self, snap: DeskSnapshot) {
+        self.desk.set(Some(snap.desk));
+        let ids: Vec<i64> = snap.nodes.iter().map(|n| n.id).collect();
+        for n in snap.nodes {
+            self.upsert_node(n);
+        }
+        let gone: Vec<i64> = self
+            .nodes
+            .with_untracked(|m| m.keys().filter(|id| !ids.contains(id)).copied().collect());
+        for id in gone {
+            self.remove_node(id);
+        }
+        let edges: BTreeMap<i64, Edge> = snap.edges.into_iter().map(|e| (e.id, e)).collect();
+        if self.edges.with_untracked(|m| *m != edges) {
+            self.edges.set(edges);
+        }
+        let sel = self.selection.get_untracked();
+        let still_there = match sel {
+            Selection::None => true,
+            Selection::Node(id) => self.node(id).is_some(),
+            Selection::Edge(id) => self.edges.with_untracked(|m| m.contains_key(&id)),
+        };
+        if !still_there {
+            self.selection.set(Selection::None);
+        }
+    }
+
+    pub fn apply(&self, ev: ChangeEvent) {
+        if ev.change.desk_id() != self.desk_id {
+            return;
+        }
+        match ev.change {
+            Change::Desk(d) => {
+                if self.desk.with_untracked(|c| c.as_ref().is_none_or(|c| d.version > c.version)) {
+                    self.desk.set(Some(d));
+                }
+            }
+            Change::DeskDeleted { .. } => self.deleted.set(true),
+            Change::Node(n) => self.upsert_node(n),
+            Change::NodeDeleted { id, .. } => self.remove_node(id),
+            Change::Edge(e) => self.upsert_edge(e),
+            Change::EdgeDeleted { id, .. } => self.remove_edge(id),
+        }
+    }
+}

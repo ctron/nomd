@@ -70,14 +70,115 @@ pub fn Home() -> impl IntoView {
     view! {
         <RequireAuth>
             <Shell>
-                <p class="muted">"Your desks will appear here."</p>
+                <DeskList />
             </Shell>
         </RequireAuth>
     }
 }
 
 #[component]
-fn Shell(children: Children) -> impl IntoView {
+pub fn Desk() -> impl IntoView {
+    view! {
+        <RequireAuth>
+            <Shell full=true>
+                <crate::desk::DeskPage />
+            </Shell>
+        </RequireAuth>
+    }
+}
+
+#[component]
+fn DeskList() -> impl IntoView {
+    let desks = LocalResource::new(api::desks);
+    let name = RwSignal::new(String::new());
+    let error = RwSignal::new(None::<String>);
+    let navigate = use_navigate();
+
+    let create = Action::new_local(move |_: &()| {
+        let n = name.get_untracked();
+        async move { api::create_desk(n).await }
+    });
+    Effect::new(move |_| match create.value().get() {
+        Some(Ok(d)) => navigate(&format!("/desk/{}", d.id), Default::default()),
+        Some(Err(e)) => error.set(Some(e.to_string())),
+        None => {}
+    });
+
+    let delete = move |id: i64, name: String| {
+        if !window()
+            .confirm_with_message(&format!("Delete desk \"{name}\" with everything on it?"))
+            .unwrap_or(false)
+        {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            match api::delete_desk(id).await {
+                Ok(()) => desks.refetch(),
+                Err(e) => error.set(Some(e.to_string())),
+            }
+        });
+    };
+
+    view! {
+        <section class="desks">
+            <h2>"Desks"</h2>
+            <Suspense fallback=|| view! { <p class="muted">"Loading…"</p> }>
+                {move || {
+                    desks
+                        .get()
+                        .map(|r| match r {
+                            Ok(list) if list.is_empty() => {
+                                view! { <p class="muted">"No desks yet, create your first one."</p> }.into_any()
+                            }
+                            Ok(list) => {
+                                view! {
+                                    <ul class="desk-list">
+                                        {list
+                                            .into_iter()
+                                            .map(|d| {
+                                                let name = d.name.clone();
+                                                view! {
+                                                    <li>
+                                                        <a href=format!("/desk/{}", d.id)>{d.name}</a>
+                                                        <button
+                                                            class="link small"
+                                                            title="Delete desk"
+                                                            on:click=move |_| delete(d.id, name.clone())
+                                                        >
+                                                            "Delete"
+                                                        </button>
+                                                    </li>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </ul>
+                                }
+                                    .into_any()
+                            }
+                            Err(e) => view! { <p class="error">{e.to_string()}</p> }.into_any(),
+                        })
+                }}
+            </Suspense>
+            <form
+                class="row"
+                on:submit=move |ev| {
+                    ev.prevent_default();
+                    error.set(None);
+                    create.dispatch(());
+                }
+            >
+                <input type="text" placeholder="New desk name" bind:value=name />
+                <button type="submit" disabled=move || name.with(|n| n.trim().is_empty())>
+                    "Create"
+                </button>
+            </form>
+            {move || error.get().map(|e| view! { <p class="error">{e}</p> })}
+        </section>
+    }
+}
+
+#[component]
+fn Shell(#[prop(optional)] full: bool, children: Children) -> impl IntoView {
     let auth = expect_context::<Auth>();
     let logout = Action::new_local(move |_: &()| async move {
         let _ = api::logout().await;
@@ -86,13 +187,13 @@ fn Shell(children: Children) -> impl IntoView {
 
     view! {
         <header class="top">
-            <span class="brand">"nomd"</span>
+            <a class="brand" href="/">"nomd"</a>
             <span class="spacer"></span>
             <span class="muted">{move || auth.me.get().map(|m| m.username)}</span>
             <button class="link" on:click=move |_| { logout.dispatch(()); }>
                 "Log out"
             </button>
         </header>
-        <main>{children()}</main>
+        <main class:full=full>{children()}</main>
     }
 }

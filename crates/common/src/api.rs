@@ -18,3 +18,206 @@ pub struct Me {
 pub struct ErrorBody {
     pub error: String,
 }
+
+/// Header carrying the id of the browser tab (or client) that made a change.
+/// Change events carry it back, so a client can skip its own echoes.
+pub const ORIGIN_HEADER: &str = "x-nomd-origin";
+
+// ---------------------------------------------------------------- desks
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Desk {
+    pub id: i64,
+    pub name: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewDesk {
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UpdateDesk {
+    pub name: String,
+    pub version: i64,
+}
+
+// ---------------------------------------------------------------- nodes
+
+macro_rules! string_enum {
+    ($(#[$m:meta])* $name:ident { $($variant:ident = $s:literal),+ $(,)? } default $default:ident) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { $($variant),+ }
+
+        impl $name {
+            pub const ALL: &[Self] = &[$(Self::$variant),+];
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $s),+ }
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self { Self::$default }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, String> {
+                match s {
+                    $($s => Ok(Self::$variant),)+
+                    _ => Err(format!("invalid {}: {s:?}", stringify!($name))),
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+string_enum!(NodeKind { Task = "task", Note = "note", Session = "session" } default Task);
+string_enum!(NodeStatus { Todo = "todo", Doing = "doing", Blocked = "blocked", Done = "done" } default Todo);
+string_enum!(
+    /// `DependsOn`: `from` depends on `to`.
+    EdgeKind { DependsOn = "depends_on", RelatesTo = "relates_to" } default DependsOn
+);
+
+pub const DEFAULT_NODE_W: f64 = 220.0;
+pub const DEFAULT_NODE_H: f64 = 96.0;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    pub id: i64,
+    pub desk_id: i64,
+    pub kind: NodeKind,
+    pub title: String,
+    pub body: String,
+    pub status: NodeStatus,
+    pub color: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub version: i64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct NewNode {
+    #[serde(default)]
+    pub kind: NodeKind,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub status: NodeStatus,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+}
+
+/// Partial update. When `version` is given, the update fails with 409 if the
+/// node changed meanwhile; without it, last write wins (used for moving nodes).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UpdateNode {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<NodeKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<NodeStatus>,
+    /// `Some(None)` clears the color
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h: Option<f64>,
+}
+
+// ---------------------------------------------------------------- edges
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Edge {
+    pub id: i64,
+    pub desk_id: i64,
+    pub from: i64,
+    pub to: i64,
+    pub kind: EdgeKind,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewEdge {
+    pub from: i64,
+    pub to: i64,
+    #[serde(default)]
+    pub kind: EdgeKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeskSnapshot {
+    pub desk: Desk,
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+}
+
+// ---------------------------------------------------------------- live events
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
+pub enum Change {
+    Desk(Desk),
+    DeskDeleted { id: i64 },
+    Node(Node),
+    /// Edges of the node are deleted with it, without separate events.
+    NodeDeleted { id: i64, desk_id: i64 },
+    Edge(Edge),
+    EdgeDeleted { id: i64, desk_id: i64 },
+}
+
+impl Change {
+    pub fn desk_id(&self) -> i64 {
+        match self {
+            Self::Desk(d) => d.id,
+            Self::DeskDeleted { id } => *id,
+            Self::Node(n) => n.desk_id,
+            Self::NodeDeleted { desk_id, .. } | Self::EdgeDeleted { desk_id, .. } => *desk_id,
+            Self::Edge(e) => e.desk_id,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChangeEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(flatten)]
+    pub change: Change,
+}
+
+/// Messages on the `/api/events` stream.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum ServerEvent {
+    /// Sent first on every (re)connect; clients load or reload their state after it.
+    Hello,
+    /// Events were dropped (slow client); reload the state.
+    Resync,
+    Change(ChangeEvent),
+}

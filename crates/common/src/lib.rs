@@ -1,6 +1,7 @@
 //! Types shared between the nomd server, CLI and (wasm) frontend.
 
 pub mod api;
+pub mod desk;
 #[cfg(feature = "config")]
 pub mod config;
 

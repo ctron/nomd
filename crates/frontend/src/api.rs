@@ -3,17 +3,25 @@
 use gloo_net::http::{Request, RequestBuilder, Response};
 use nomd_common::{
     CSRF_HEADER, CSRF_VALUE,
-    api::{ErrorBody, LoginRequest, Me},
+    api::{
+        Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, Node,
+        ORIGIN_HEADER, UpdateDesk, UpdateNode,
+    },
 };
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
+use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
 pub enum ApiError {
     Unauthorized,
-    // the status is used for conflict handling (409) in later phases
-    #[allow(dead_code)]
     Status(u16, String),
     Network(String),
+}
+
+impl ApiError {
+    pub fn is_conflict(&self) -> bool {
+        matches!(self, Self::Status(409, _))
+    }
 }
 
 impl std::fmt::Display for ApiError {
@@ -26,8 +34,14 @@ impl std::fmt::Display for ApiError {
     }
 }
 
+/// Random id of this browser tab, sent with every change.
+pub fn origin() -> &'static str {
+    static ORIGIN: OnceLock<String> = OnceLock::new();
+    ORIGIN.get_or_init(|| format!("tab-{:x}", (js_sys::Math::random() * 1e15) as u64))
+}
+
 fn mutating(b: RequestBuilder) -> RequestBuilder {
-    b.header(CSRF_HEADER, CSRF_VALUE)
+    b.header(CSRF_HEADER, CSRF_VALUE).header(ORIGIN_HEADER, origin())
 }
 
 async fn check(resp: Response) -> Result<Response, ApiError> {
@@ -45,30 +59,36 @@ async fn check(resp: Response) -> Result<Response, ApiError> {
     }
 }
 
-async fn json<T: DeserializeOwned>(resp: Response) -> Result<T, ApiError> {
-    check(resp)
-        .await?
-        .json()
-        .await
-        .map_err(|e| ApiError::Network(e.to_string()))
-}
-
 fn net(e: gloo_net::Error) -> ApiError {
     ApiError::Network(e.to_string())
 }
 
+async fn json<T: DeserializeOwned>(resp: Response) -> Result<T, ApiError> {
+    check(resp).await?.json().await.map_err(net)
+}
+
+async fn get<T: DeserializeOwned>(url: &str) -> Result<T, ApiError> {
+    json(Request::get(url).send().await.map_err(net)?).await
+}
+
+async fn send<B: Serialize, T: DeserializeOwned>(b: RequestBuilder, body: &B) -> Result<T, ApiError> {
+    let resp = mutating(b).json(body).map_err(net)?.send().await.map_err(net)?;
+    json(resp).await
+}
+
+async fn delete(url: &str) -> Result<(), ApiError> {
+    let resp = mutating(Request::delete(url)).send().await.map_err(net)?;
+    check(resp).await.map(|_| ())
+}
+
+// ---------------------------------------------------------------- auth
+
 pub async fn me() -> Result<Me, ApiError> {
-    json(Request::get("/api/me").send().await.map_err(net)?).await
+    get("/api/me").await
 }
 
 pub async fn login(username: String, password: String) -> Result<Me, ApiError> {
-    let resp = mutating(Request::post("/api/auth/login"))
-        .json(&LoginRequest { username, password })
-        .map_err(net)?
-        .send()
-        .await
-        .map_err(net)?;
-    match json(resp).await {
+    match send(Request::post("/api/auth/login"), &LoginRequest { username, password }).await {
         Err(ApiError::Unauthorized) => Err(ApiError::Status(401, "invalid username or password".into())),
         other => other,
     }
@@ -77,4 +97,52 @@ pub async fn login(username: String, password: String) -> Result<Me, ApiError> {
 pub async fn logout() -> Result<(), ApiError> {
     let resp = mutating(Request::post("/api/auth/logout")).send().await.map_err(net)?;
     check(resp).await.map(|_| ())
+}
+
+// ---------------------------------------------------------------- desks
+
+pub async fn desks() -> Result<Vec<Desk>, ApiError> {
+    get("/api/desks").await
+}
+
+pub async fn create_desk(name: String) -> Result<Desk, ApiError> {
+    send(Request::post("/api/desks"), &NewDesk { name }).await
+}
+
+pub async fn update_desk(id: i64, upd: UpdateDesk) -> Result<Desk, ApiError> {
+    send(Request::patch(&format!("/api/desks/{id}")), &upd).await
+}
+
+pub async fn delete_desk(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/desks/{id}")).await
+}
+
+pub async fn snapshot(id: i64) -> Result<DeskSnapshot, ApiError> {
+    get(&format!("/api/desks/{id}/snapshot")).await
+}
+
+// ---------------------------------------------------------------- nodes & edges
+
+pub async fn create_node(desk: i64, new: NewNode) -> Result<Node, ApiError> {
+    send(Request::post(&format!("/api/desks/{desk}/nodes")), &new).await
+}
+
+pub async fn get_node(id: i64) -> Result<Node, ApiError> {
+    get(&format!("/api/nodes/{id}")).await
+}
+
+pub async fn update_node(id: i64, upd: UpdateNode) -> Result<Node, ApiError> {
+    send(Request::patch(&format!("/api/nodes/{id}")), &upd).await
+}
+
+pub async fn delete_node(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/nodes/{id}")).await
+}
+
+pub async fn create_edge(desk: i64, new: NewEdge) -> Result<Edge, ApiError> {
+    send(Request::post(&format!("/api/desks/{desk}/edges")), &new).await
+}
+
+pub async fn delete_edge(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/edges/{id}")).await
 }
