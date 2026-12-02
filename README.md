@@ -33,10 +33,11 @@ On each machine where you run coding agents:
 nomd login --server https://your-nomd-server   # registers the machine, stores a token
 ```
 
-Then connect the agents, see [adapters](adapters). For Claude Code:
+Then connect the agents, see [adapters](adapters):
 
 ```sh
-nomd agent init claude   # hooks + MCP server, see `--help` for scopes
+nomd agent init claude   # Claude Code: hooks + MCP server, see `--help` for scopes
+nomd agent init codex    # OpenAI Codex CLI: the same (then trust the hooks with /hooks in codex)
 ```
 New sessions appear in the **Sessions** inbox of a desk; place them on the desk
 and connect them to the work they belong to. Their state, todos, machine,

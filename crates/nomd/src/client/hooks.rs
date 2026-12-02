@@ -22,11 +22,16 @@ pub trait AgentAdapter {
     fn recap(&self, _payload: &Value) -> Option<(String, DateTime<Utc>)> {
         None
     }
+    /// What the agent expects on stdout for this payload, if anything.
+    fn reply(&self, _payload: &Value) -> Option<&'static str> {
+        None
+    }
 }
 
 pub fn adapter(name: &str) -> Option<Box<dyn AgentAdapter>> {
     match name {
         "claude" | "claude-code" => Some(Box::new(ClaudeCode)),
+        "codex" => Some(Box::new(Codex)),
         _ => None,
     }
 }
@@ -42,7 +47,9 @@ pub fn parse_todos(v: &Value) -> Option<Vec<Todo>> {
         items
             .iter()
             .filter_map(|t| {
-                let content = str_field(t, "content").or_else(|| str_field(t, "subject"))?;
+                let content = str_field(t, "content")
+                    .or_else(|| str_field(t, "step"))
+                    .or_else(|| str_field(t, "subject"))?;
                 let status = match t.get("status").and_then(Value::as_str) {
                     Some("completed" | "done") => TodoStatus::Completed,
                     Some("in_progress" | "in-progress" | "active") => TodoStatus::InProgress,
@@ -125,6 +132,78 @@ impl AgentAdapter for ClaudeCode {
     }
 }
 
+/// OpenAI Codex CLI hooks (0.124+): SessionStart, UserPromptSubmit,
+/// PostToolUse (plan updates via `update_plan`), PermissionRequest, Stop,
+/// Interrupt, SessionEnd.
+pub struct Codex;
+
+impl AgentAdapter for Codex {
+    fn agent(&self) -> &'static str {
+        "codex"
+    }
+
+    fn parse(&self, v: &Value, opts: &HookOptions) -> Option<SessionReport> {
+        let external_id = str_field(v, "session_id")?;
+        let event = str_field(v, "hook_event_name").unwrap_or_default();
+        let mut r = SessionReport {
+            agent: self.agent().into(),
+            external_id,
+            cwd: str_field(v, "cwd"),
+            ..Default::default()
+        };
+        match event.as_str() {
+            "SessionStart" => {
+                r.state = Some(SessionState::Active);
+                r.event = Some(match str_field(v, "source") {
+                    Some(src) => format!("start:{src}"),
+                    None => "start".into(),
+                });
+            }
+            "UserPromptSubmit" => {
+                r.state = Some(SessionState::Active);
+                r.event = Some("prompt".into());
+                if opts.send_prompts {
+                    r.prompt = str_field(v, "prompt");
+                }
+            }
+            "PreToolUse" | "PostToolUse" => {
+                // the plan: {"explanation": .., "plan": [{"step": .., "status": ..}]}
+                let input = v.get("tool_input")?;
+                let todos = parse_todos(input.get("plan").or_else(|| input.get("todos"))?)?;
+                r.state = Some(SessionState::Active);
+                r.todos = Some(todos);
+                r.event = Some("todos".into());
+            }
+            "PermissionRequest" => {
+                r.state = Some(SessionState::Waiting);
+                r.event = Some("permission".into());
+            }
+            "Stop" => {
+                r.state = Some(SessionState::Idle);
+                r.event = Some("stop".into());
+            }
+            "Interrupt" => {
+                r.state = Some(SessionState::Idle);
+                r.event = Some("interrupt".into());
+            }
+            "SessionEnd" => {
+                r.state = Some(SessionState::Ended);
+                r.event = Some("end".into());
+            }
+            // subagents report with the parent's session id
+            "SubagentStart" | "SubagentStop" | "" => return None,
+            "PreCompact" | "PostCompact" => r.event = Some("compact".into()),
+            _ => return None,
+        }
+        Some(r)
+    }
+
+    /// Stop and SubagentStop expect JSON on stdout; `{}` lets Codex stop.
+    fn reply(&self, v: &Value) -> Option<&'static str> {
+        matches!(v.get("hook_event_name").and_then(Value::as_str), Some("Stop" | "SubagentStop")).then_some("{}")
+    }
+}
+
 /// How much of the end of a transcript is searched for the latest recap.
 const TRANSCRIPT_TAIL: u64 = 2 * 1024 * 1024;
 
@@ -198,6 +277,45 @@ mod tests {
         let r = parse(with(json!({"hook_event_name": "SessionEnd", "reason": "logout"}))).unwrap();
         assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Ended), Some("end:logout")));
         assert!(parse(json!({"hook_event_name": "Stop"})).is_none(), "no session id");
+    }
+
+    #[test]
+    fn codex_session_lifecycle() {
+        let p = |v: Value| Codex.parse(&v, &OPTS);
+        let base = |event: &str| json!({
+            "session_id": "019a-uuid", "transcript_path": null, "cwd": "/src/x",
+            "hook_event_name": event, "model": "gpt-5", "turn_id": "t1"
+        });
+        let with = |event: &str, extra: Value| {
+            let mut v = base(event);
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v
+        };
+
+        let r = p(with("SessionStart", json!({"source": "startup"}))).unwrap();
+        assert_eq!((r.agent.as_str(), r.state, r.event.as_deref()), ("codex", Some(SessionState::Active), Some("start:startup")));
+        assert_eq!(p(with("UserPromptSubmit", json!({"prompt": "add codex"}))).unwrap().prompt.as_deref(), Some("add codex"));
+
+        let r = p(with("PostToolUse", json!({
+            "tool_name": "update_plan", "tool_use_id": "c1",
+            "tool_input": {"explanation": "x", "plan": [
+                {"step": "Read docs", "status": "completed"},
+                {"step": "Write adapter", "status": "in_progress"},
+                {"step": "Test", "status": "pending"}
+            ]},
+            "tool_response": "Plan updated"
+        }))).unwrap();
+        let todos = r.todos.unwrap();
+        assert_eq!(todos[1], Todo { content: "Write adapter".into(), status: TodoStatus::InProgress });
+        assert!(p(with("PostToolUse", json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}))).is_none());
+
+        assert_eq!(p(with("PermissionRequest", json!({"tool_name": "Bash", "tool_input": {}}))).unwrap().state, Some(SessionState::Waiting));
+        assert_eq!(p(with("Stop", json!({"stop_hook_active": false, "last_assistant_message": "done"}))).unwrap().state, Some(SessionState::Idle));
+        assert_eq!(p(with("SessionEnd", json!({"reason": "other"}))).unwrap().state, Some(SessionState::Ended));
+        assert!(p(with("SubagentStop", json!({}))).is_none());
+
+        assert_eq!(Codex.reply(&base("Stop")), Some("{}"));
+        assert_eq!(Codex.reply(&base("UserPromptSubmit")), None);
     }
 
     #[test]

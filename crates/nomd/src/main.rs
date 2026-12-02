@@ -40,7 +40,7 @@ enum Command {
     Report(cmd::report::ReportArgs),
     /// Handle a coding-agent hook (reads the hook payload from stdin; never fails)
     Hook {
-        /// claude, or generic (stdin is a session report as JSON)
+        /// claude, codex, or generic (stdin is a session report as JSON)
         agent: String,
     },
     /// List coding-agent sessions

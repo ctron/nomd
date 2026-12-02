@@ -6,9 +6,9 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// The Claude Code hooks, with `nomd hook claude` as command.
+/// The hooks templates, with `nomd hook <agent>` as command.
 const CLAUDE_HOOKS: &str = include_str!("../../../../adapters/claude-code/hooks.json");
-const CLAUDE_HOOK_COMMAND: &str = "nomd hook claude";
+const CODEX_HOOKS: &str = include_str!("../../../../adapters/codex/hooks.json");
 
 #[derive(Subcommand)]
 pub enum AgentCmd {
@@ -35,15 +35,34 @@ pub enum AgentCmd {
 pub enum Agent {
     /// Claude Code
     Claude,
+    /// OpenAI Codex CLI (0.124 or later)
+    Codex,
+}
+
+impl Agent {
+    /// The name used in `nomd hook <name>` and as CLI command.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    fn hooks_template(self) -> &'static str {
+        match self {
+            Self::Claude => CLAUDE_HOOKS,
+            Self::Codex => CODEX_HOOKS,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Scope {
-    /// ~/.claude/settings.json
+    /// For you, in all projects (~/.claude/settings.json, ~/.codex/hooks.json)
     User,
-    /// .claude/settings.json (checked in)
+    /// Shared in this project (.claude/settings.json, .codex/hooks.json)
     Project,
-    /// .claude/settings.local.json (not checked in)
+    /// Only for you in this project (.claude/settings.local.json; Claude only)
     Local,
 }
 
@@ -61,12 +80,12 @@ impl AgentCmd {
     pub fn run(self, config: Option<PathBuf>) -> anyhow::Result<()> {
         match self {
             Self::Init {
-                agent: Agent::Claude,
+                agent,
                 scope,
                 no_mcp,
                 nomd,
                 dry_run,
-            } => init_claude(config, scope, !no_mcp, nomd, dry_run),
+            } => init(agent, config, scope, !no_mcp, nomd, dry_run),
         }
     }
 }
@@ -110,18 +129,38 @@ fn claude_settings_path(scope: Scope) -> anyhow::Result<PathBuf> {
     })
 }
 
-/// Is this a nomd hook entry (whatever path or config it was installed with)?
-fn is_nomd_hook(hook: &Value) -> bool {
-    hook.get("command")
-        .and_then(Value::as_str)
-        .is_some_and(|c| c.contains("nomd") && c.contains("hook claude"))
+fn codex_hooks_path(scope: Scope) -> anyhow::Result<PathBuf> {
+    Ok(match scope {
+        Scope::User => {
+            let dir = match std::env::var_os("CODEX_HOME") {
+                Some(d) => PathBuf::from(d),
+                None => directories::BaseDirs::new()
+                    .context("cannot determine the home directory")?
+                    .home_dir()
+                    .join(".codex"),
+            };
+            dir.join("hooks.json")
+        }
+        Scope::Project => PathBuf::from(".codex/hooks.json"),
+        Scope::Local => bail!("Codex has no local scope; use --scope user or --scope project"),
+    })
 }
 
-/// Merge the nomd hooks into Claude Code settings. Other settings and hooks
-/// are kept; events that already call nomd are left alone. Returns the
-/// events that were added.
-pub fn merge_claude_hooks(settings: &mut Value, command: &str) -> anyhow::Result<Vec<String>> {
-    let template: Value = serde_json::from_str(&CLAUDE_HOOKS.replace(CLAUDE_HOOK_COMMAND, command))?;
+/// Is this a nomd hook entry for the agent (whatever path or config it was
+/// installed with)?
+fn is_nomd_hook(hook: &Value, agent: Agent) -> bool {
+    let marker = format!("hook {}", agent.name());
+    hook.get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|c| c.contains("nomd") && c.contains(&marker))
+}
+
+/// Merge the nomd hooks into an agent's hook settings (Claude Code and Codex
+/// share the layout). Other settings and hooks are kept; events that already
+/// call nomd are left alone. Returns the events that were added.
+pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow::Result<Vec<String>> {
+    let default = format!("nomd hook {}", agent.name());
+    let template: Value = serde_json::from_str(&agent.hooks_template().replace(&default, command))?;
     let Some(root) = settings.as_object_mut() else {
         bail!("the settings file does not contain a JSON object");
     };
@@ -141,7 +180,7 @@ pub fn merge_claude_hooks(settings: &mut Value, command: &str) -> anyhow::Result
         let present = existing.iter().any(|g| {
             g.get("hooks")
                 .and_then(Value::as_array)
-                .is_some_and(|hs| hs.iter().any(is_nomd_hook))
+                .is_some_and(|hs| hs.iter().any(|h| is_nomd_hook(h, agent)))
         });
         if !present {
             existing.extend(groups.as_array().expect("valid template").iter().cloned());
@@ -166,7 +205,8 @@ fn write_json(path: &Path, value: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn init_claude(
+fn init(
+    agent: Agent,
     config: Option<PathBuf>,
     scope: Scope,
     mcp: bool,
@@ -184,7 +224,10 @@ fn init_claude(
     let nomd = shell_line(&nomd_words);
 
     // hooks
-    let path = claude_settings_path(scope)?;
+    let path = match agent {
+        Agent::Claude => claude_settings_path(scope)?,
+        Agent::Codex => codex_hooks_path(scope)?,
+    };
     let mut settings = match std::fs::read_to_string(&path) {
         Ok(text) if text.trim().is_empty() => Value::Object(Map::new()),
         Ok(text) => serde_json::from_str(&text)
@@ -192,7 +235,7 @@ fn init_claude(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Object(Map::new()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    let added = merge_claude_hooks(&mut settings, &format!("{nomd} hook claude"))?;
+    let added = merge_hooks(&mut settings, agent, &format!("{nomd} hook {}", agent.name()))?;
     if added.is_empty() {
         println!("Hooks: already set up in {}", path.display());
     } else if dry_run {
@@ -204,25 +247,34 @@ fn init_claude(
 
     // MCP server
     if mcp {
-        let args = ["mcp", "add", "--scope", scope.as_str(), "nomd", "--"];
-        let manual = format!("claude {} {nomd} mcp", args.join(" "));
-        let registered = Command::new("claude")
+        let cli = agent.name();
+        let args: Vec<&str> = match agent {
+            Agent::Claude => vec!["mcp", "add", "--scope", scope.as_str(), "nomd", "--"],
+            // Codex keeps MCP servers in its user config only
+            Agent::Codex => vec!["mcp", "add", "nomd", "--"],
+        };
+        let manual = format!("{cli} {} {nomd} mcp", args.join(" "));
+        let registered = Command::new(cli)
             .args(["mcp", "get", "nomd"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
         match registered {
-            Err(_) => println!("MCP: `claude` not found on the PATH; register the server with:\n  {manual}"),
+            Err(_) => println!("MCP: `{cli}` not found on the PATH; register the server with:\n  {manual}"),
             Ok(s) if s.success() => println!("MCP: server \"nomd\" is already registered"),
             Ok(_) if dry_run => println!("MCP: would run `{manual}`"),
             Ok(_) => {
-                let mut cmd = Command::new("claude");
-                cmd.args(args);
+                let mut cmd = Command::new(cli);
+                cmd.args(&args);
                 cmd.args(&nomd_words).arg("mcp");
                 let status = cmd.stdin(Stdio::null()).status()?;
                 if status.success() {
-                    println!("MCP: registered server \"nomd\" ({} scope)", scope.as_str());
+                    let scope = match agent {
+                        Agent::Claude => scope.as_str(),
+                        Agent::Codex => "user",
+                    };
+                    println!("MCP: registered server \"nomd\" ({scope} scope)");
                 } else {
                     println!("MCP: registering failed; try:\n  {manual}");
                 }
@@ -231,7 +283,12 @@ fn init_claude(
     }
 
     if !dry_run && !added.is_empty() {
-        println!("Restart running Claude Code sessions to pick up the hooks.");
+        match agent {
+            Agent::Claude => println!("Restart running Claude Code sessions to pick up the hooks."),
+            Agent::Codex => println!(
+                "Codex runs new hooks only once you trust them: start codex and review them with /hooks."
+            ),
+        }
     }
     Ok(())
 }
@@ -244,7 +301,7 @@ mod tests {
     #[test]
     fn merge_into_empty() {
         let mut s = json!({});
-        let added = merge_claude_hooks(&mut s, "nomd hook claude").unwrap();
+        let added = merge_hooks(&mut s, Agent::Claude, "nomd hook claude").unwrap();
         assert_eq!(added.len(), 6);
         assert_eq!(
             s["hooks"]["PostToolUse"][0]["matcher"],
@@ -264,7 +321,7 @@ mod tests {
                 "Stop": [{"hooks": [{"type": "command", "command": "notify-send done"}]}]
             }
         });
-        let added = merge_claude_hooks(&mut s, "/opt/nomd --config /x.toml hook claude").unwrap();
+        let added = merge_hooks(&mut s, Agent::Claude, "/opt/nomd --config /x.toml hook claude").unwrap();
         assert_eq!(added.len(), 6);
         assert_eq!(s["model"], json!("opus"));
         let stop = s["hooks"]["Stop"].as_array().unwrap();
@@ -273,7 +330,7 @@ mod tests {
 
         let before = s.clone();
         // a second run, even with another nomd path, changes nothing
-        assert!(merge_claude_hooks(&mut s, "nomd hook claude").unwrap().is_empty());
+        assert!(merge_hooks(&mut s, Agent::Claude, "nomd hook claude").unwrap().is_empty());
         assert_eq!(s, before);
         // key order is preserved
         let keys: Vec<&String> = s.as_object().unwrap().keys().collect();
@@ -282,8 +339,24 @@ mod tests {
 
     #[test]
     fn rejects_unexpected_shapes() {
-        assert!(merge_claude_hooks(&mut json!([]), "nomd hook claude").is_err());
-        assert!(merge_claude_hooks(&mut json!({"hooks": []}), "nomd hook claude").is_err());
+        assert!(merge_hooks(&mut json!([]), Agent::Claude, "nomd hook claude").is_err());
+        assert!(merge_hooks(&mut json!({"hooks": []}), Agent::Claude, "nomd hook claude").is_err());
+    }
+
+    #[test]
+    fn codex_keeps_other_hooks() {
+        // e.g. an existing PreToolUse hook of another tool
+        let mut s = json!({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook codex"}]}
+        ]}});
+        let added = merge_hooks(&mut s, Agent::Codex, "nomd hook codex").unwrap();
+        assert_eq!(added.len(), 7);
+        assert_eq!(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"], json!("rtk hook codex"));
+        assert_eq!(s["hooks"]["PostToolUse"][0]["matcher"], json!("update_plan"));
+        assert_eq!(s["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], json!(3));
+        assert!(merge_hooks(&mut s, Agent::Codex, "nomd hook codex").unwrap().is_empty());
+        // Claude hooks are a separate set
+        assert!(!is_nomd_hook(&json!({"command": "nomd hook codex"}), Agent::Claude));
     }
 
     #[test]
