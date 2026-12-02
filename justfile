@@ -14,6 +14,10 @@ install: build-frontend
 build: build-frontend
     cargo build --release -p nomd
 
+# Build everything and run the server from the checkout (config: ./nomd.toml)
+serve: build-frontend
+    cargo run --release -p nomd -- serve
+
 # Rebuild frontend on change (output is picked up by the debug server from disk)
 dev-frontend:
     cd crates/frontend && trunk watch
