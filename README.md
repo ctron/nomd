@@ -10,9 +10,9 @@ SQLite. Everything ships as one `nomd` binary.
 ## Quickstart
 
 ```sh
-just build                      # trunk build + cargo build --release
-./target/release/nomd config init --server   # writes ./nomd.toml
-./target/release/nomd serve     # asks for the initial user on first start
+just install                    # builds the web UI, installs nomd into ~/.cargo/bin
+nomd config init --server       # writes ./nomd.toml
+nomd serve                      # asks for the initial user on first start
 ```
 
 Open http://localhost:8080.
@@ -33,7 +33,11 @@ On each machine where you run coding agents:
 nomd login --server https://your-nomd-server   # registers the machine, stores a token
 ```
 
-Then connect the agents, see [adapters](adapters) (Claude Code: hooks).
+Then connect the agents, see [adapters](adapters). For Claude Code:
+
+```sh
+nomd agent init claude   # hooks + MCP server, see `--help` for scopes
+```
 New sessions appear in the **Sessions** inbox of a desk; place them on the desk
 and connect them to the work they belong to. Their state, todos, machine,
 directory and branch update live.

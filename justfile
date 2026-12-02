@@ -1,10 +1,14 @@
 # Development: run `just dev-frontend` and `just dev-server` in two terminals.
 
-default: build
+default: install
 
 # Build the WASM frontend (release) into crates/frontend/dist
 build-frontend:
     cd crates/frontend && trunk build --release
+
+# Install nomd (with the web UI embedded) into ~/.cargo/bin
+install: build-frontend
+    cargo install --locked --path crates/nomd
 
 # Build the single nomd binary with the frontend embedded
 build: build-frontend

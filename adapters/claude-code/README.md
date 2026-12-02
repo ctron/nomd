@@ -12,9 +12,18 @@ nomd stores how to resume the session (`claude --resume <id>`) and where it ran.
    nomd login --server https://your-nomd-server
    ```
 
-2. Merge the `hooks` from [`hooks.json`](hooks.json) into your Claude Code
-   settings: `~/.claude/settings.json` for all projects, or
-   `.claude/settings.json` in a project.
+2. Set up Claude Code:
+
+   ```sh
+   nomd agent init claude                  # hooks in ~/.claude/settings.json + MCP server
+   nomd agent init claude --scope project  # or only for the current project
+   nomd agent init claude --dry-run        # show what would change
+   ```
+
+   This merges the hooks from [`hooks.json`](hooks.json) into the settings
+   (other settings and hooks are kept, running it again changes nothing) and
+   registers `nomd mcp` with `claude mcp add`. You can also merge
+   `hooks.json` by hand.
 
 3. Start `claude`. The session shows up in the session inbox of your desks;
    place it on a desk and link it to the work it belongs to.
@@ -40,9 +49,6 @@ nomd stores how to resume the session (`claude --resume <id>`) and where it ran.
 (`desk_overview`), create and update nodes, connect them, add references, and
 record a handoff note on the current session (`set_session_summary`).
 
-```sh
-claude mcp add nomd -- nomd mcp
-```
-
+`nomd agent init claude` registers it; by hand: `claude mcp add nomd -- nomd mcp`.
 The tools find "their" session by machine and working directory, so the hooks
 above should be set up too.
