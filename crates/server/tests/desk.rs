@@ -166,3 +166,45 @@ async fn event_stream_starts_with_hello() {
     ));
     assert!(rx_probe.try_recv().is_ok());
 }
+
+#[actix_web::test]
+async fn references() {
+    let (db, ta, tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+
+    let req = test::TestRequest::post().uri("/api/desks").insert_header(auth(&ta))
+        .set_json(json!({"name": "work"})).to_request();
+    let desk: Desk = test::call_and_read_body_json(&app, req).await;
+    let req = test::TestRequest::post().uri(&format!("/api/desks/{}/nodes", desk.id))
+        .insert_header(auth(&ta)).set_json(json!({"title": "x"})).to_request();
+    let n: Node = test::call_and_read_body_json(&app, req).await;
+    let uri = format!("/api/nodes/{}/refs", n.id);
+
+    let req = test::TestRequest::post().uri(&uri).insert_header(auth(&ta))
+        .set_json(json!({"url": "https://github.com/a/b/pull/7/files"})).to_request();
+    let r: Ref = test::call_and_read_body_json(&app, req).await;
+    assert_eq!((r.kind, r.key.as_str(), r.desk_id), (RefKind::GithubPr, "a/b#7", desk.id));
+
+    // same link again (normalized) is a conflict, bad links are rejected
+    let req = test::TestRequest::post().uri(&uri).insert_header(auth(&ta))
+        .set_json(json!({"url": "https://github.com/a/b/pull/7"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::CONFLICT);
+    let req = test::TestRequest::post().uri(&uri).insert_header(auth(&ta))
+        .set_json(json!({"url": "javascript:alert(1)"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::BAD_REQUEST);
+    // bob cannot add to or delete from alice's node
+    let req = test::TestRequest::post().uri(&uri).insert_header(auth(&tb))
+        .set_json(json!({"url": "https://example.com"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NOT_FOUND);
+    let req = test::TestRequest::delete().uri(&format!("/api/refs/{}", r.id)).insert_header(auth(&tb)).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NOT_FOUND);
+
+    let req = test::TestRequest::get().uri(&format!("/api/desks/{}/snapshot", desk.id))
+        .insert_header(auth(&ta)).to_request();
+    let snap: DeskSnapshot = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(snap.refs, vec![r.clone()]);
+
+    let req = test::TestRequest::delete().uri(&format!("/api/refs/{}", r.id)).insert_header(auth(&ta)).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NO_CONTENT);
+}

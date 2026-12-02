@@ -2,7 +2,7 @@
 
 use crate::{AppState, auth::AuthUser, error::ApiError, service};
 use actix_web::{FromRequest, HttpRequest, HttpResponse, dev::Payload, web};
-use nomd_common::api::{NewDesk, NewEdge, NewNode, ORIGIN_HEADER, UpdateDesk, UpdateNode};
+use nomd_common::api::{NewDesk, NewEdge, NewNode, NewRef, ORIGIN_HEADER, UpdateDesk, UpdateNode};
 use std::future::{Ready, ready};
 
 pub fn routes(cfg: &mut web::ServiceConfig) {
@@ -26,7 +26,9 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
             .route(web::patch().to(update_node))
             .route(web::delete().to(delete_node)),
     )
-    .route("/edges/{id}", web::delete().to(delete_edge));
+    .route("/edges/{id}", web::delete().to(delete_edge))
+    .route("/nodes/{id}/refs", web::post().to(create_ref))
+    .route("/refs/{id}", web::delete().to(delete_ref));
 }
 
 /// The client that made the request (the `x-nomd-origin` header).
@@ -136,5 +138,21 @@ async fn create_edge(
 
 async fn delete_edge(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
     service::edges::delete(&ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::NoContent().finish())
+}
+
+async fn create_ref(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    id: web::Path<i64>,
+    body: web::Json<NewRef>,
+) -> Res {
+    let r = service::refs::create(&ctx(&state, &user, o), *id, body.into_inner()).await?;
+    Ok(HttpResponse::Created().json(r))
+}
+
+async fn delete_ref(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    service::refs::delete(&ctx(&state, &user, o), *id).await?;
     Ok(HttpResponse::NoContent().finish())
 }

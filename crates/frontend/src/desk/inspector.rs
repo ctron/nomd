@@ -108,6 +108,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                     "Title"
                     <input
                         type="text"
+                        class="title"
                         prop:value=title
                         on:input=move |ev| {
                             title.set(event_target_value(&ev));
@@ -194,6 +195,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                         }
                     ></textarea>
                 </label>
+                <super::refs::RefEditor state node_id=id />
                 {move || stale().then(|| view! { <div class="warn">"Changed elsewhere since you started editing."</div> })}
                 <div class="row">
                     <button type="submit" disabled=move || !dirty.get() || saving.get()>"Save"</button>

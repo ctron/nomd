@@ -368,6 +368,7 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64
             </div>
             <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
             <div class="node-preview">{preview}</div>
+            <super::refs::RefChips state node_id=id />
             <div class="handle" data-handle=id title="Drag to another node to connect"></div>
         </div>
     }

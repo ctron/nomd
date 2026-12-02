@@ -175,6 +175,8 @@ pub struct DeskSnapshot {
     pub desk: Desk,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    #[serde(default)]
+    pub refs: Vec<Ref>,
 }
 
 // ---------------------------------------------------------------- live events
@@ -189,6 +191,8 @@ pub enum Change {
     NodeDeleted { id: i64, desk_id: i64 },
     Edge(Edge),
     EdgeDeleted { id: i64, desk_id: i64 },
+    Ref(Ref),
+    RefDeleted { id: i64, node_id: i64, desk_id: i64 },
 }
 
 impl Change {
@@ -197,7 +201,10 @@ impl Change {
             Self::Desk(d) => d.id,
             Self::DeskDeleted { id } => *id,
             Self::Node(n) => n.desk_id,
-            Self::NodeDeleted { desk_id, .. } | Self::EdgeDeleted { desk_id, .. } => *desk_id,
+            Self::NodeDeleted { desk_id, .. }
+            | Self::EdgeDeleted { desk_id, .. }
+            | Self::RefDeleted { desk_id, .. } => *desk_id,
+            Self::Ref(r) => r.desk_id,
             Self::Edge(e) => e.desk_id,
         }
     }
@@ -220,4 +227,34 @@ pub enum ServerEvent {
     /// Events were dropped (slow client); reload the state.
     Resync,
     Change(ChangeEvent),
+}
+
+// ---------------------------------------------------------------- references
+
+string_enum!(RefKind {
+    GithubIssue = "github_issue",
+    GithubPr = "github_pr",
+    Jira = "jira",
+    Url = "url",
+} default Url);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Ref {
+    pub id: i64,
+    pub node_id: i64,
+    pub desk_id: i64,
+    pub kind: RefKind,
+    pub key: String,
+    pub url: String,
+    /// Fetched from the remote system (later)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewRef {
+    /// A URL or `owner/repo#123`
+    pub url: String,
 }

@@ -1,7 +1,7 @@
 //! Client-side state of one desk, kept in sync via snapshots and change events.
 
 use leptos::prelude::*;
-use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node};
+use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node, Ref};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub struct DeskState {
     /// One signal per node, so moving a node only re-renders that node (and its edges).
     pub nodes: RwSignal<BTreeMap<i64, ArcRwSignal<Node>>>,
     pub edges: RwSignal<BTreeMap<i64, Edge>>,
+    pub refs: RwSignal<BTreeMap<i64, Ref>>,
     pub selection: RwSignal<Selection>,
     /// The node being dragged locally; remote position updates for it are ignored.
     pub dragging: RwSignal<Option<i64>>,
@@ -32,6 +33,7 @@ impl DeskState {
             desk: RwSignal::new(None),
             nodes: RwSignal::new(BTreeMap::new()),
             edges: RwSignal::new(BTreeMap::new()),
+            refs: RwSignal::new(BTreeMap::new()),
             selection: RwSignal::new(Selection::None),
             dragging: RwSignal::new(None),
             error: RwSignal::new(None),
@@ -73,6 +75,7 @@ impl DeskState {
             m.remove(&id);
         });
         self.edges.update(|m| m.retain(|_, e| e.from != id && e.to != id));
+        self.refs.update(|m| m.retain(|_, r| r.node_id != id));
         if self.selection.get_untracked() == Selection::Node(id) {
             self.selection.set(Selection::None);
         }
@@ -99,6 +102,29 @@ impl DeskState {
         }
     }
 
+    /// References of one node, in creation order.
+    pub fn refs_of(&self, node_id: i64) -> Vec<Ref> {
+        self.refs
+            .with(|m| m.values().filter(|r| r.node_id == node_id).cloned().collect())
+    }
+
+    pub fn upsert_ref(&self, r: Ref) {
+        if self.refs.with_untracked(|m| m.get(&r.id) == Some(&r)) {
+            return;
+        }
+        self.refs.update(|m| {
+            m.insert(r.id, r);
+        });
+    }
+
+    pub fn remove_ref(&self, id: i64) {
+        if self.refs.with_untracked(|m| m.contains_key(&id)) {
+            self.refs.update(|m| {
+                m.remove(&id);
+            });
+        }
+    }
+
     pub fn apply_snapshot(&self, snap: DeskSnapshot) {
         self.desk.set(Some(snap.desk));
         let ids: Vec<i64> = snap.nodes.iter().map(|n| n.id).collect();
@@ -114,6 +140,10 @@ impl DeskState {
         let edges: BTreeMap<i64, Edge> = snap.edges.into_iter().map(|e| (e.id, e)).collect();
         if self.edges.with_untracked(|m| *m != edges) {
             self.edges.set(edges);
+        }
+        let refs: BTreeMap<i64, Ref> = snap.refs.into_iter().map(|r| (r.id, r)).collect();
+        if self.refs.with_untracked(|m| *m != refs) {
+            self.refs.set(refs);
         }
         let sel = self.selection.get_untracked();
         let still_there = match sel {
@@ -141,6 +171,8 @@ impl DeskState {
             Change::NodeDeleted { id, .. } => self.remove_node(id),
             Change::Edge(e) => self.upsert_edge(e),
             Change::EdgeDeleted { id, .. } => self.remove_edge(id),
+            Change::Ref(r) => self.upsert_ref(r),
+            Change::RefDeleted { id, .. } => self.remove_ref(id),
         }
     }
 }

@@ -4,8 +4,8 @@ use gloo_net::http::{Request, RequestBuilder, Response};
 use nomd_common::{
     CSRF_HEADER, CSRF_VALUE,
     api::{
-        Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, Node,
-        ORIGIN_HEADER, UpdateDesk, UpdateNode,
+        Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, NewRef,
+        Node, ORIGIN_HEADER, Ref, UpdateDesk, UpdateNode,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -145,4 +145,12 @@ pub async fn create_edge(desk: i64, new: NewEdge) -> Result<Edge, ApiError> {
 
 pub async fn delete_edge(id: i64) -> Result<(), ApiError> {
     delete(&format!("/api/edges/{id}")).await
+}
+
+pub async fn create_ref(node: i64, url: String) -> Result<Ref, ApiError> {
+    send(Request::post(&format!("/api/nodes/{node}/refs")), &NewRef { url }).await
+}
+
+pub async fn delete_ref(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/refs/{id}")).await
 }

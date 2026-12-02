@@ -3,6 +3,7 @@
 mod canvas;
 mod geom;
 mod inspector;
+mod refs;
 mod state;
 
 use crate::{

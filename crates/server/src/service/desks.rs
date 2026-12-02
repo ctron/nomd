@@ -90,5 +90,6 @@ pub async fn snapshot(ctx: &Ctx<'_>, id: i64) -> Result<DeskSnapshot, ApiError> 
         desk: to_api(d),
         nodes: super::nodes::list(ctx.db, id).await?,
         edges: super::edges::list(ctx.db, id).await?,
+        refs: super::refs::list(ctx.db, id).await?,
     })
 }

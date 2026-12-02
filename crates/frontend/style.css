@@ -158,3 +158,21 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 }
 .hint { position: absolute; bottom: 1.5rem; left: 50%; transform: translateX(-50%); color: var(--muted); pointer-events: none; }
 .empty { padding: 2rem; }
+
+/* ---------------------------------------------------------------- references */
+.ref-chips { display: flex; gap: .25rem; flex-wrap: nowrap; overflow: hidden; margin-top: auto; }
+.ref-chip {
+  display: inline-flex; align-items: center; gap: .25rem; max-width: 100%;
+  font-size: .72rem; padding: .05rem .4rem; border-radius: 4px; white-space: nowrap;
+  border: 1px solid var(--border); color: var(--fg); text-decoration: none; overflow: hidden; text-overflow: ellipsis;
+}
+.ref-chip:hover { border-color: var(--accent); }
+.ref-kind { font-size: .62rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ref-github_pr .ref-kind { color: #8250df; }
+.ref-github_issue .ref-kind { color: #1a7f37; }
+.ref-jira .ref-kind { color: #0c66e4; }
+.ref-editor { display: flex; flex-direction: column; gap: .35rem; }
+.ref-editor .field-label { font-size: .9rem; color: var(--muted); }
+.ref-editor ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
+.ref-editor li { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
+.ref-editor .row input { flex: 1; min-width: 0; }
