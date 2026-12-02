@@ -1,7 +1,9 @@
 use super::{Ctx, desks};
 use crate::error::ApiError;
 use chrono::Utc;
-use nomd_common::api::{Change, DEFAULT_NODE_H, DEFAULT_NODE_W, NewNode, Node, UpdateNode};
+use nomd_common::api::{
+    Change, DEFAULT_NODE_H, DEFAULT_NODE_W, NewNode, Node, NodeKind, SESSION_NODE_H, UpdateNode,
+};
 use nomd_entity::{desk, node};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
@@ -23,6 +25,7 @@ pub fn to_api(n: node::Model) -> Result<Node, ApiError> {
         y: n.y,
         w: n.w,
         h: n.h,
+        session_id: n.session_id,
         version: n.version,
     })
 }
@@ -96,8 +99,33 @@ fn valid_color(c: Option<String>) -> Result<Option<String>, ApiError> {
     }
 }
 
-pub async fn create(ctx: &Ctx<'_>, desk_id: i64, new: NewNode) -> Result<Node, ApiError> {
+pub async fn create(ctx: &Ctx<'_>, desk_id: i64, mut new: NewNode) -> Result<Node, ApiError> {
     desks::owned(ctx, desk_id).await?;
+    let mut h = DEFAULT_NODE_H;
+    match (new.kind, new.session_id) {
+        (NodeKind::Session, Some(sid)) => {
+            let s = super::sessions::get(ctx, sid).await?;
+            let exists = node::Entity::find()
+                .filter(node::Column::DeskId.eq(desk_id))
+                .filter(node::Column::SessionId.eq(sid))
+                .one(ctx.db)
+                .await?
+                .is_some();
+            if exists {
+                return Err(ApiError::Conflict("this session is already on the desk".into()));
+            }
+            if new.title.trim().is_empty() {
+                new.title = s.display_title();
+            }
+            h = SESSION_NODE_H;
+        }
+        (NodeKind::Session, None) | (_, Some(_)) => {
+            return Err(ApiError::BadRequest(
+                "session nodes need a session_id, other nodes must not have one".into(),
+            ));
+        }
+        _ => {}
+    }
     let now = Utc::now();
     let n = node::ActiveModel {
         desk_id: Set(desk_id),
@@ -109,7 +137,8 @@ pub async fn create(ctx: &Ctx<'_>, desk_id: i64, new: NewNode) -> Result<Node, A
         x: Set(valid_coord(new.x)?),
         y: Set(valid_coord(new.y)?),
         w: Set(DEFAULT_NODE_W),
-        h: Set(DEFAULT_NODE_H),
+        h: Set(h),
+        session_id: Set(new.session_id),
         version: Set(1),
         created_at: Set(now),
         updated_at: Set(now),
@@ -134,6 +163,11 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateNode) -> Result<Node, Api
 
     let mut am: node::ActiveModel = current.clone().into();
     if let Some(v) = upd.kind {
+        // the kind follows the session link, it cannot be switched freely
+        let is_session = current.session_id.is_some();
+        if (v == NodeKind::Session) != is_session {
+            return Err(ApiError::BadRequest("cannot change the kind of this node to/from session".into()));
+        }
         am.kind = Set(v.as_str().into());
     }
     if let Some(v) = upd.title {

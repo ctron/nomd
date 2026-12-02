@@ -176,3 +176,63 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .ref-editor ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
 .ref-editor li { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
 .ref-editor .row input { flex: 1; min-width: 0; }
+
+/* ---------------------------------------------------------------- sessions, pages */
+header.top nav { display: flex; gap: .9rem; }
+header.top nav a { color: var(--muted); text-decoration: none; }
+header.top nav a[aria-current] { color: var(--fg); font-weight: 600; }
+.page { max-width: 48rem; margin: 0 auto; }
+.page.wide { max-width: 72rem; }
+.page h2 { margin-top: 1.6rem; }
+.page .row label { flex: 1; }
+label.inline { flex-direction: row; align-items: center; gap: .35rem; }
+.small { font-size: .8rem; }
+.mono, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .85em; }
+.nowrap { white-space: nowrap; }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hidden { display: none !important; }
+.row.wrap { flex-wrap: wrap; align-items: center; }
+table.list { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+table.list th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 500; }
+table.list th, table.list td { padding: .45rem .6rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.list tr:last-child td { border-bottom: none; }
+.notice { border: 1px solid var(--accent); border-radius: 8px; padding: .3rem 1rem; margin: 1rem 0; }
+.resume { display: flex; align-items: center; gap: .5rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .3rem .3rem .3rem .6rem; }
+.resume code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pill.agent { background: #ece5ff; color: #5b3cc4; text-transform: none; }
+.pill.session-active { background: #dbe7ff; color: #1f4fbf; }
+.pill.session-waiting { background: #fff0cc; color: #8a5a00; }
+.pill.session-idle { background: var(--bg); color: var(--muted); }
+.pill.session-ended { background: #e9e9ec; color: #55555c; }
+.pill.session-archived { background: none; color: var(--muted); border: 1px dashed var(--border); }
+.node.session { border-left-color: #8b6cf0; }
+.node.session .node-head { align-items: center; }
+.progress { height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
+.progress .bar { height: 100%; background: #2fae5b; }
+
+.inspector { display: flex; flex-direction: column; gap: 1rem; }
+.inspector form { height: auto; flex: 1; }
+.session-details { display: flex; flex-direction: column; gap: .5rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+.session-details dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin: 0; font-size: .85rem; }
+.session-details dt { color: var(--muted); }
+.session-details dd { margin: 0; overflow-wrap: anywhere; }
+.session-details .summary { margin: 0; white-space: pre-wrap; font-size: .9rem; }
+ul.todos { list-style: none; margin: 0; padding: 0; font-size: .85rem; display: flex; flex-direction: column; gap: .2rem; }
+ul.todos li::before { content: "○ "; color: var(--muted); }
+ul.todos li.todo-in_progress::before { content: "◐ "; color: var(--accent); }
+ul.todos li.todo-completed { color: var(--muted); text-decoration: line-through; }
+ul.todos li.todo-completed::before { content: "● "; color: #2fae5b; }
+
+.inbox {
+  position: absolute; top: 4rem; left: .75rem; width: 20rem; max-height: calc(100% - 5rem); overflow: auto;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: .75rem 1rem;
+  box-shadow: 0 2px 10px rgb(0 0 0 / .1);
+}
+.inbox h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.inbox ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.inbox li { display: flex; flex-direction: column; gap: .25rem; border-bottom: 1px solid var(--border); padding-bottom: .6rem; }
+.inbox li button { align-self: flex-start; }
+.inbox-head { display: flex; gap: .3rem; align-items: center; }
+.inbox-title { font-weight: 600; }
+.toolbar > button.active { color: var(--accent); border-color: var(--accent); }

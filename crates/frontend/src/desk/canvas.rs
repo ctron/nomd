@@ -360,14 +360,24 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>, blocked: Memo<HashSet<i64
             class:dragging=move || state.dragging.get() == Some(id)
             class:done=move || status() == NodeStatus::Done
             class:note=move || node.with(|n| n.kind == NodeKind::Note)
+            class:session=move || node.with(|n| n.kind == NodeKind::Session)
             style=style
         >
-            <div class="node-head">
-                <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span>
-                {move || is_blocked().then(|| view! { <span class="pill blocked">"waiting"</span> })}
-            </div>
-            <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
-            <div class="node-preview">{preview}</div>
+            {move || {
+                if node.with(|n| n.kind == NodeKind::Session) {
+                    view! { <super::session::SessionCardBody state node /> }.into_any()
+                } else {
+                    view! {
+                        <div class="node-head">
+                            <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span>
+                            {move || is_blocked().then(|| view! { <span class="pill blocked">"waiting"</span> })}
+                        </div>
+                        <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
+                        <div class="node-preview">{preview}</div>
+                    }
+                        .into_any()
+                }
+            }}
             <super::refs::RefChips state node_id=id />
             <div class="handle" data-handle=id title="Drag to another node to connect"></div>
         </div>

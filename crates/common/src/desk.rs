@@ -65,6 +65,7 @@ mod tests {
             y: 0.0,
             w: 1.0,
             h: 1.0,
+            session_id: None,
             version: 1,
         }
     }

@@ -61,3 +61,53 @@ pub async fn lookup(db: &impl ConnectionTrait, token: &str) -> anyhow::Result<Op
     }
     Ok(Some(found))
 }
+
+pub fn to_api(t: api_token::Model) -> nomd_common::api::ApiToken {
+    nomd_common::api::ApiToken {
+        id: t.id,
+        name: t.name,
+        machine_id: t.machine_id,
+        created_at: t.created_at,
+        last_used_at: t.last_used_at,
+    }
+}
+
+pub async fn list(db: &impl ConnectionTrait, user_id: i64) -> anyhow::Result<Vec<nomd_common::api::ApiToken>> {
+    Ok(api_token::Entity::find()
+        .filter(api_token::Column::UserId.eq(user_id))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(to_api)
+        .collect())
+}
+
+/// Create a token for a machine (created if needed).
+pub async fn create_for_machine(
+    db: &impl ConnectionTrait,
+    user_id: i64,
+    name: &str,
+    machine: &str,
+    hostname: Option<String>,
+) -> Result<nomd_common::api::CreatedToken, crate::error::ApiError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(crate::error::ApiError::BadRequest("token names have 1 to 100 characters".into()));
+    }
+    let m = super::machines::get_or_create(db, user_id, machine, hostname).await?;
+    let (t, secret) = create(db, user_id, Some(m.id), name).await?;
+    Ok(nomd_common::api::CreatedToken {
+        token: to_api(t),
+        machine: super::machines::to_api(m),
+        secret,
+    })
+}
+
+pub async fn delete(db: &impl ConnectionTrait, user_id: i64, id: i64) -> anyhow::Result<bool> {
+    let res = api_token::Entity::delete_many()
+        .filter(api_token::Column::Id.eq(id))
+        .filter(api_token::Column::UserId.eq(user_id))
+        .exec(db)
+        .await?;
+    Ok(res.rows_affected > 0)
+}

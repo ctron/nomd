@@ -57,7 +57,7 @@ async fn stream_events(user: AuthUser, state: web::Data<AppState>) -> impl Respo
 
     let changes = stream::unfold(rx, |mut rx| async move {
         let event = match rx.recv().await {
-            Ok(ev) => ServerEvent::Change((*ev).clone()),
+            Ok(ev) => ServerEvent::Change(Box::new((*ev).clone())),
             Err(broadcast::error::RecvError::Lagged(n)) => {
                 tracing::debug!(skipped = n, "event stream lagged");
                 ServerEvent::Resync

@@ -1,7 +1,7 @@
 //! Client-side state of one desk, kept in sync via snapshots and change events.
 
 use leptos::prelude::*;
-use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node, Ref};
+use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node, Ref, Session};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +19,8 @@ pub struct DeskState {
     pub nodes: RwSignal<BTreeMap<i64, ArcRwSignal<Node>>>,
     pub edges: RwSignal<BTreeMap<i64, Edge>>,
     pub refs: RwSignal<BTreeMap<i64, Ref>>,
+    /// All sessions of the user (not only those on this desk)
+    pub sessions: RwSignal<BTreeMap<i64, Session>>,
     pub selection: RwSignal<Selection>,
     /// The node being dragged locally; remote position updates for it are ignored.
     pub dragging: RwSignal<Option<i64>>,
@@ -34,6 +36,7 @@ impl DeskState {
             nodes: RwSignal::new(BTreeMap::new()),
             edges: RwSignal::new(BTreeMap::new()),
             refs: RwSignal::new(BTreeMap::new()),
+            sessions: RwSignal::new(BTreeMap::new()),
             selection: RwSignal::new(Selection::None),
             dragging: RwSignal::new(None),
             error: RwSignal::new(None),
@@ -125,6 +128,30 @@ impl DeskState {
         }
     }
 
+    pub fn upsert_session(&self, s: Session) {
+        if self
+            .sessions
+            .with_untracked(|m| m.get(&s.id).is_some_and(|c| c.version >= s.version))
+        {
+            return;
+        }
+        self.sessions.update(|m| {
+            m.insert(s.id, s);
+        });
+    }
+
+    pub fn set_sessions(&self, list: Vec<Session>) {
+        let map: BTreeMap<i64, Session> = list.into_iter().map(|s| (s.id, s)).collect();
+        if self.sessions.with_untracked(|m| *m != map) {
+            self.sessions.set(map);
+        }
+    }
+
+    pub fn session_of(&self, node: &Node) -> Option<Session> {
+        let id = node.session_id?;
+        self.sessions.with(|m| m.get(&id).cloned())
+    }
+
     pub fn apply_snapshot(&self, snap: DeskSnapshot) {
         self.desk.set(Some(snap.desk));
         let ids: Vec<i64> = snap.nodes.iter().map(|n| n.id).collect();
@@ -157,10 +184,18 @@ impl DeskState {
     }
 
     pub fn apply(&self, ev: ChangeEvent) {
-        if ev.change.desk_id() != self.desk_id {
+        if ev.change.desk_id().is_some_and(|d| d != self.desk_id) {
             return;
         }
         match ev.change {
+            Change::Session(s) => self.upsert_session(s),
+            Change::SessionDeleted { id } => {
+                if self.sessions.with_untracked(|m| m.contains_key(&id)) {
+                    self.sessions.update(|m| {
+                        m.remove(&id);
+                    });
+                }
+            }
             Change::Desk(d) => {
                 if self.desk.with_untracked(|c| c.as_ref().is_none_or(|c| d.version > c.version)) {
                     self.desk.set(Some(d));

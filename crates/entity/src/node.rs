@@ -15,6 +15,7 @@ pub struct Model {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    pub session_id: Option<i64>,
     pub version: i64,
     pub created_at: ChronoDateTimeUtc,
     pub updated_at: ChronoDateTimeUtc,

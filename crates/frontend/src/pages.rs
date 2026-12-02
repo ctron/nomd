@@ -1,6 +1,9 @@
 use crate::{Auth, api};
 use leptos::prelude::*;
-use leptos_router::{components::Redirect, hooks::use_navigate};
+use leptos_router::{
+    components::{A, Redirect},
+    hooks::use_navigate,
+};
 
 #[component]
 pub fn Login() -> impl IntoView {
@@ -82,6 +85,28 @@ pub fn Desk() -> impl IntoView {
         <RequireAuth>
             <Shell full=true>
                 <crate::desk::DeskPage />
+            </Shell>
+        </RequireAuth>
+    }
+}
+
+#[component]
+pub fn Sessions() -> impl IntoView {
+    view! {
+        <RequireAuth>
+            <Shell>
+                <crate::sessions::SessionList />
+            </Shell>
+        </RequireAuth>
+    }
+}
+
+#[component]
+pub fn SettingsPage() -> impl IntoView {
+    view! {
+        <RequireAuth>
+            <Shell>
+                <crate::settings::Settings />
             </Shell>
         </RequireAuth>
     }
@@ -188,6 +213,11 @@ fn Shell(#[prop(optional)] full: bool, children: Children) -> impl IntoView {
     view! {
         <header class="top">
             <a class="brand" href="/">"nomd"</a>
+            <nav>
+                <A href="/" exact=true>"Desks"</A>
+                <A href="/sessions">"Sessions"</A>
+                <A href="/settings">"Settings"</A>
+            </nav>
             <span class="spacer"></span>
             <span class="muted">{move || auth.me.get().map(|m| m.username)}</span>
             <button class="link" on:click=move |_| { logout.dispatch(()); }>

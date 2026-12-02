@@ -1,0 +1,39 @@
+//! Small UI helpers.
+
+use chrono::{DateTime, Utc};
+use leptos::prelude::*;
+
+/// Current time in ms, updated every 30 seconds (for "5m ago" labels).
+pub fn now_signal() -> ReadSignal<f64> {
+    #[derive(Clone, Copy)]
+    struct Now(ReadSignal<f64>);
+    if let Some(Now(s)) = use_context::<Now>() {
+        return s;
+    }
+    let (now, set_now) = signal(js_sys::Date::now());
+    let _ = set_interval_with_handle(
+        move || set_now.set(js_sys::Date::now()),
+        std::time::Duration::from_secs(30),
+    );
+    provide_context(Now(now));
+    now
+}
+
+pub fn ago(t: DateTime<Utc>, now_ms: f64) -> String {
+    let s = ((now_ms - t.timestamp_millis() as f64) / 1000.0).max(0.0) as i64;
+    match s {
+        0..60 => "just now".into(),
+        60..3600 => format!("{}m ago", s / 60),
+        3600..86400 => format!("{}h ago", s / 3600),
+        _ => format!("{}d ago", s / 86400),
+    }
+}
+
+pub fn copy_to_clipboard(text: &str) {
+    let _ = window().navigator().clipboard().write_text(text);
+}
+
+/// The server URL as seen from the browser.
+pub fn origin() -> String {
+    window().location().origin().unwrap_or_default()
+}

@@ -1,5 +1,10 @@
 pub mod config;
+pub mod hook;
+pub mod login;
+pub mod report;
+pub mod resume;
 pub mod serve;
+pub mod sessions;
 pub mod user;
 
 use nomd_common::config::{self as cfg, ServerConfig};

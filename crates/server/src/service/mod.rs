@@ -1,7 +1,9 @@
 pub mod desks;
 pub mod edges;
+pub mod machines;
 pub mod nodes;
 pub mod refs;
+pub mod sessions;
 pub mod tokens;
 pub mod users;
 

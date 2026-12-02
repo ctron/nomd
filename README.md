@@ -25,6 +25,25 @@ Open http://localhost:8080.
 - Nodes depending on unfinished work show a *waiting* badge.
 - Every open tab is updated live; concurrent edits of the same node are detected (no silent overwrite).
 
+## Coding-agent sessions
+
+On each machine where you run coding agents:
+
+```sh
+nomd login --server https://your-nomd-server   # registers the machine, stores a token
+```
+
+Then connect the agents, see [adapters](adapters) (Claude Code: hooks).
+New sessions appear in the **Sessions** inbox of a desk; place them on the desk
+and connect them to the work they belong to. Their state, todos, machine,
+directory and branch update live.
+
+```sh
+nomd sessions        # list sessions
+nomd resume 12       # resume session 12 here, or print the ssh command for its machine
+nomd report --agent myagent --session-id abc --state idle   # report manually
+```
+
 ## Development
 
 ```sh

@@ -2,6 +2,9 @@ mod api;
 mod desk;
 mod live;
 mod pages;
+mod sessions;
+mod settings;
+mod util;
 
 use leptos::prelude::*;
 use leptos_router::{
@@ -30,6 +33,8 @@ fn App() -> impl IntoView {
         checked: RwSignal::new(false),
     };
     provide_context(auth);
+    // one shared clock for relative times
+    util::now_signal();
 
     leptos::task::spawn_local(async move {
         auth.me.set(api::me().await.ok());
@@ -42,6 +47,8 @@ fn App() -> impl IntoView {
                 <Route path=path!("/login") view=pages::Login />
                 <Route path=path!("/") view=pages::Home />
                 <Route path=path!("/desk/:id") view=pages::Desk />
+                <Route path=path!("/sessions") view=pages::Sessions />
+                <Route path=path!("/settings") view=pages::SettingsPage />
             </Routes>
         </Router>
     }

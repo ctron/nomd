@@ -15,10 +15,11 @@ gloo-net = { version = "0.6", features = ["http", "json"] }
 serde = { version = "1", features = ["derive"] }
 console_error_panic_hook = "0.1"
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["serde", "alloc"] }
 send_wrapper = "0.6"
 wasm-bindgen = "0.2"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "DomRect", "Element", "Document", "HtmlElement", "PointerEvent", "WheelEvent", "KeyboardEvent"] }
+web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "DomRect", "Element", "Document", "HtmlElement", "PointerEvent", "WheelEvent", "KeyboardEvent", "Navigator", "Clipboard", "Location"] }
 
 [profile.release]
 opt-level = "z"

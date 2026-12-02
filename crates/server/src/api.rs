@@ -2,7 +2,11 @@
 
 use crate::{AppState, auth::AuthUser, error::ApiError, service};
 use actix_web::{FromRequest, HttpRequest, HttpResponse, dev::Payload, web};
-use nomd_common::api::{NewDesk, NewEdge, NewNode, NewRef, ORIGIN_HEADER, UpdateDesk, UpdateNode};
+use crate::auth::Via;
+use nomd_common::api::{
+    NewDesk, NewEdge, NewNode, NewRef, NewToken, ORIGIN_HEADER, SessionReport, UpdateDesk,
+    UpdateNode, UpdateSession,
+};
 use std::future::{Ready, ready};
 
 pub fn routes(cfg: &mut web::ServiceConfig) {
@@ -28,7 +32,23 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
     )
     .route("/edges/{id}", web::delete().to(delete_edge))
     .route("/nodes/{id}/refs", web::post().to(create_ref))
-    .route("/refs/{id}", web::delete().to(delete_ref));
+    .route("/refs/{id}", web::delete().to(delete_ref))
+    .route("/sessions", web::get().to(list_sessions))
+    .route("/sessions/report", web::post().to(report_session))
+    .service(
+        web::resource("/sessions/{id}")
+            .route(web::get().to(get_session))
+            .route(web::patch().to(update_session))
+            .route(web::delete().to(delete_session)),
+    )
+    .route("/machines", web::get().to(list_machines))
+    .route("/machines/{id}", web::delete().to(delete_machine))
+    .service(
+        web::resource("/tokens")
+            .route(web::get().to(list_tokens))
+            .route(web::post().to(create_token)),
+    )
+    .route("/tokens/{id}", web::delete().to(delete_token));
 }
 
 /// The client that made the request (the `x-nomd-origin` header).
@@ -154,5 +174,72 @@ async fn create_ref(
 
 async fn delete_ref(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
     service::refs::delete(&ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::NoContent().finish())
+}
+
+// ---------------------------------------------------------------- sessions
+
+async fn list_sessions(user: AuthUser, state: web::Data<AppState>, o: Origin) -> Res {
+    Ok(HttpResponse::Ok().json(service::sessions::list(&ctx(&state, &user, o)).await?))
+}
+
+async fn get_session(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    Ok(HttpResponse::Ok().json(service::sessions::get(&ctx(&state, &user, o), *id).await?))
+}
+
+async fn update_session(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    id: web::Path<i64>,
+    body: web::Json<UpdateSession>,
+) -> Res {
+    let s = service::sessions::update(&ctx(&state, &user, o), *id, body.into_inner()).await?;
+    Ok(HttpResponse::Ok().json(s))
+}
+
+async fn delete_session(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    service::sessions::delete(&ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::NoContent().finish())
+}
+
+/// Reports come from machines: the token determines the machine.
+async fn report_session(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    body: web::Json<SessionReport>,
+) -> Res {
+    let Via::Token { machine_id: Some(machine_id), .. } = user.via else {
+        return Err(ApiError::BadRequest("reports need a machine token (`nomd login`)".into()));
+    };
+    let s = service::sessions::report(&ctx(&state, &user, o), machine_id, body.into_inner()).await?;
+    Ok(HttpResponse::Ok().json(s))
+}
+
+// ---------------------------------------------------------------- machines & tokens
+
+async fn list_machines(user: AuthUser, state: web::Data<AppState>) -> Res {
+    Ok(HttpResponse::Ok().json(service::machines::list(&state.db, user.user_id).await?))
+}
+
+async fn delete_machine(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    service::machines::delete(&ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::NoContent().finish())
+}
+
+async fn list_tokens(user: AuthUser, state: web::Data<AppState>) -> Res {
+    Ok(HttpResponse::Ok().json(service::tokens::list(&state.db, user.user_id).await?))
+}
+
+async fn create_token(user: AuthUser, state: web::Data<AppState>, body: web::Json<NewToken>) -> Res {
+    let t = service::tokens::create_for_machine(&state.db, user.user_id, &body.name, &body.machine, None).await?;
+    Ok(HttpResponse::Created().json(t))
+}
+
+async fn delete_token(user: AuthUser, state: web::Data<AppState>, id: web::Path<i64>) -> Res {
+    if !service::tokens::delete(&state.db, user.user_id, *id).await? {
+        return Err(ApiError::NotFound);
+    }
     Ok(HttpResponse::NoContent().finish())
 }

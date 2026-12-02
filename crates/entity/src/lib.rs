@@ -1,7 +1,10 @@
+pub mod agent_session;
 pub mod api_token;
 pub mod desk;
 pub mod edge;
 pub mod machine;
 pub mod node;
 pub mod reference;
+pub mod session_event;
+pub mod session_todo;
 pub mod user;

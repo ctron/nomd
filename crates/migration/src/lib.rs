@@ -3,6 +3,7 @@ pub use sea_orm_migration::prelude::*;
 mod m0001_auth;
 mod m0002_desk;
 mod m0003_refs;
+mod m0004_sessions;
 
 pub struct Migrator;
 
@@ -13,6 +14,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0001_auth::Migration),
             Box::new(m0002_desk::Migration),
             Box::new(m0003_refs::Migration),
+            Box::new(m0004_sessions::Migration),
         ]
     }
 }

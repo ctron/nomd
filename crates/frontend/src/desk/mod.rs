@@ -4,6 +4,9 @@ mod canvas;
 mod geom;
 mod inspector;
 mod refs;
+mod session;
+
+pub use session::{resume_hint, state_class};
 mod state;
 
 use crate::{
@@ -35,6 +38,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let viewport = RwSignal::new(Viewport::default());
     let connect_kind = RwSignal::new(EdgeKind::DependsOn);
     let status = RwSignal::new(LiveStatus::Connecting);
+    let show_inbox = RwSignal::new(false);
     let not_found = RwSignal::new(false);
     let auth = expect_context::<crate::Auth>();
 
@@ -45,8 +49,12 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         load_seq.set_value(seq);
         spawn_local(async move {
             let res = api::snapshot(desk_id).await;
+            let sessions = api::sessions().await;
             if load_seq.get_value() != seq {
                 return;
+            }
+            if let Ok(list) = sessions {
+                state.set_sessions(list);
             }
             match res {
                 Ok(s) => state.apply_snapshot(s),
@@ -61,7 +69,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let live = live::connect(status, move |ev| match ev {
         // (re)connected or missed events: reload everything
         ServerEvent::Hello | ServerEvent::Resync => load(),
-        ServerEvent::Change(c) => state.apply(c),
+        ServerEvent::Change(c) => state.apply(*c),
     });
     let live = SendWrapper::new(live);
     on_cleanup(move || {
@@ -148,6 +156,14 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                             "relates to"
                         </button>
                     </span>
+                    <button
+                        class="link"
+                        class:active=move || show_inbox.get()
+                        title="Sessions not on this desk"
+                        on:click=move |_| show_inbox.update(|v| *v = !*v)
+                    >
+                        {move || format!("Sessions ({})", session::inbox(state).len())}
+                    </button>
                     <button class="link" title="Reset view" on:click=move |_| viewport.set(Viewport::default())>
                         {move || format!("{:.0}%", viewport.get().zoom * 100.0)}
                     </button>
@@ -157,6 +173,9 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                     ></span>
                 </div>
                 <Inspector state />
+                <Show when=move || show_inbox.get()>
+                    <session::Inbox state viewport />
+                </Show>
                 {move || state.error.get().map(|e| view! {
                     <div class="toast" on:click=move |_| state.error.set(None)>{e}</div>
                 })}

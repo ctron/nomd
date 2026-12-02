@@ -7,7 +7,7 @@ use actix_web::{
 };
 use nomd_common::{
     CSRF_HEADER, CSRF_VALUE,
-    api::{LoginRequest, Me},
+    api::{LoginRequest, MachineLogin, Me},
 };
 use std::{future::Future, pin::Pin};
 
@@ -16,6 +16,7 @@ const SESSION_USER: &str = "user_id";
 pub fn routes(cfg: &mut web::ServiceConfig) {
     cfg.route("/auth/login", web::post().to(login))
         .route("/auth/logout", web::post().to(logout))
+        .route("/auth/machine-login", web::post().to(machine_login))
         .route("/me", web::get().to(me));
 }
 
@@ -131,4 +132,17 @@ async fn me(user: AuthUser, state: web::Data<AppState>) -> Result<HttpResponse, 
         id: u.id,
         username: u.username,
     }))
+}
+
+/// Used by `nomd login`: credentials in, machine token out.
+async fn machine_login(state: web::Data<AppState>, body: web::Json<MachineLogin>) -> Result<HttpResponse, ApiError> {
+    let body = body.into_inner();
+    let user = service::users::authenticate(&state.db, &body.username, &body.password)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    let name = format!("nomd login on {}", body.machine);
+    let created =
+        service::tokens::create_for_machine(&state.db, user.id, &name, &body.machine, body.hostname).await?;
+    tracing::info!(user = %user.username, machine = %created.machine.name, "machine login");
+    Ok(HttpResponse::Created().json(created))
 }

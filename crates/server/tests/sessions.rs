@@ -1,0 +1,147 @@
+mod common;
+
+use actix_web::{App, http::StatusCode, test};
+use chrono::{Duration, Utc};
+use nomd_common::api::*;
+use nomd_server::configure;
+use serde_json::json;
+
+macro_rules! app {
+    ($state:expr) => {
+        test::init_service(App::new().app_data($state.clone()).configure(configure)).await
+    };
+}
+
+fn auth(token: &str) -> (&'static str, String) {
+    ("authorization", format!("Bearer {token}"))
+}
+
+#[actix_web::test]
+async fn machine_login_and_reports() {
+    let (db, user_token, _) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+
+    // wrong password
+    let req = test::TestRequest::post().uri("/api/auth/machine-login")
+        .set_json(json!({"username": "alice", "password": "nope", "machine": "laptop"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::UNAUTHORIZED);
+
+    let req = test::TestRequest::post().uri("/api/auth/machine-login")
+        .set_json(json!({"username": "alice", "password": "correct horse", "machine": "laptop", "hostname": "laptop.local"}))
+        .to_request();
+    let created: CreatedToken = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(created.machine.name, "laptop");
+    let token = created.secret;
+
+    // a token without machine cannot report
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&user_token))
+        .set_json(json!({"agent": "claude", "external_id": "abc"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::BAD_REQUEST);
+
+    let mut rx = state.bus.subscribe(1);
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({
+            "agent": "claude", "external_id": "abc", "cwd": "/src/nomd", "git_branch": "main",
+            "event": "prompt", "prompt": "Implement the session tracking\nwith details",
+            "resume_cmd": "claude --resume abc"
+        }))
+        .to_request();
+    let s: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(s.title.as_deref(), Some("Implement the session tracking"));
+    assert_eq!((s.machine.as_str(), s.state), ("laptop", SessionState::Active));
+    assert!(matches!(rx.try_recv().unwrap().change, Change::Session(ref x) if x.id == s.id));
+
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({
+            "agent": "claude", "external_id": "abc", "event": "todos",
+            "todos": [{"content": "schema", "status": "completed"}, {"content": "api", "status": "in_progress"}, {"content": "ui"}]
+        }))
+        .to_request();
+    let s2: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(s2.id, s.id);
+    assert_eq!(s2.todo_progress(), (1, 3));
+    assert_eq!(s2.title, s.title, "later prompts do not rename the session");
+
+    // a late report from the offline queue does not override newer state
+    let late = Utc::now() - Duration::minutes(10);
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "ended", "todos": [], "at": late}))
+        .to_request();
+    let s3: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(s3.state, SessionState::Active);
+    assert_eq!(s3.todos.len(), 3);
+
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "ended", "event": "end"}))
+        .to_request();
+    let s4: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(s4.state, SessionState::Ended);
+
+    // the same external id on another machine is another session
+    let req = test::TestRequest::post().uri("/api/auth/machine-login")
+        .set_json(json!({"username": "alice", "password": "correct horse", "machine": "desktop"}))
+        .to_request();
+    let other: CreatedToken = test::call_and_read_body_json(&app, req).await;
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&other.secret))
+        .set_json(json!({"agent": "claude", "external_id": "abc"})).to_request();
+    let s5: Session = test::call_and_read_body_json(&app, req).await;
+    assert_ne!(s5.id, s.id);
+
+    let req = test::TestRequest::get().uri("/api/sessions").insert_header(auth(&user_token)).to_request();
+    let all: Vec<Session> = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(all.len(), 2);
+
+    // invalid input
+    for body in [json!({"agent": "bad agent!", "external_id": "x"}), json!({"agent": "claude", "external_id": ""})] {
+        let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token)).set_json(body).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), StatusCode::BAD_REQUEST);
+    }
+}
+
+#[actix_web::test]
+async fn session_nodes() {
+    let (db, user_token, bob_token) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+
+    let req = test::TestRequest::post().uri("/api/auth/machine-login")
+        .set_json(json!({"username": "alice", "password": "correct horse", "machine": "laptop"})).to_request();
+    let created: CreatedToken = test::call_and_read_body_json(&app, req).await;
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&created.secret))
+        .set_json(json!({"agent": "codex", "external_id": "s1", "title": "Refactor"})).to_request();
+    let s: Session = test::call_and_read_body_json(&app, req).await;
+
+    let req = test::TestRequest::post().uri("/api/desks").insert_header(auth(&user_token))
+        .set_json(json!({"name": "work"})).to_request();
+    let desk: Desk = test::call_and_read_body_json(&app, req).await;
+    let nodes_uri = format!("/api/desks/{}/nodes", desk.id);
+
+    let req = test::TestRequest::post().uri(&nodes_uri).insert_header(auth(&user_token))
+        .set_json(json!({"kind": "session", "session_id": s.id, "title": ""})).to_request();
+    let n: Node = test::call_and_read_body_json(&app, req).await;
+    assert_eq!((n.kind, n.session_id, n.title.as_str()), (NodeKind::Session, Some(s.id), "Refactor"));
+
+    // once per desk
+    let req = test::TestRequest::post().uri(&nodes_uri).insert_header(auth(&user_token))
+        .set_json(json!({"kind": "session", "session_id": s.id, "title": ""})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::CONFLICT);
+    // kind and session must match
+    let req = test::TestRequest::post().uri(&nodes_uri).insert_header(auth(&user_token))
+        .set_json(json!({"kind": "task", "session_id": s.id, "title": "x"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::BAD_REQUEST);
+    let req = test::TestRequest::patch().uri(&format!("/api/nodes/{}", n.id)).insert_header(auth(&user_token))
+        .set_json(json!({"kind": "task"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::BAD_REQUEST);
+    // bob cannot see or use alice's session
+    let req = test::TestRequest::get().uri(&format!("/api/sessions/{}", s.id)).insert_header(auth(&bob_token)).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NOT_FOUND);
+
+    // deleting the session turns the node into a task
+    let req = test::TestRequest::delete().uri(&format!("/api/sessions/{}", s.id)).insert_header(auth(&user_token)).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NO_CONTENT);
+    let req = test::TestRequest::get().uri(&format!("/api/nodes/{}", n.id)).insert_header(auth(&user_token)).to_request();
+    let n2: Node = test::call_and_read_body_json(&app, req).await;
+    assert_eq!((n2.kind, n2.session_id), (NodeKind::Task, None));
+    assert!(n2.version > n.version);
+}

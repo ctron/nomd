@@ -100,6 +100,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
 
     view! {
         <aside class="inspector">
+            {initial.session_id.map(|sid| view! { <super::session::SessionDetails state session_id=sid /> })}
             <form on:submit=move |ev| {
                 ev.prevent_default();
                 save();
@@ -134,7 +135,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                                 .collect_view()}
                         </select>
                     </label>
-                    <label>
+                    <label class:hidden=move || kind.get() == NodeKind::Session>
                         "Kind"
                         <select
                             prop:value=move || kind.get().as_str()

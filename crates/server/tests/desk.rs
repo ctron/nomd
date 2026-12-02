@@ -162,7 +162,7 @@ async fn event_stream_starts_with_hello() {
     let data = text.strip_prefix("data: ").unwrap().trim();
     assert!(matches!(
         serde_json::from_str::<ServerEvent>(data).unwrap(),
-        ServerEvent::Change(ChangeEvent { change: Change::DeskDeleted { id: 7 }, .. })
+        ServerEvent::Change(ev) if matches!(ev.change, Change::DeskDeleted { id: 7 })
     ));
     assert!(rx_probe.try_recv().is_ok());
 }

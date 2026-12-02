@@ -5,7 +5,8 @@ use nomd_common::{
     CSRF_HEADER, CSRF_VALUE,
     api::{
         Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, NewRef,
-        Node, ORIGIN_HEADER, Ref, UpdateDesk, UpdateNode,
+        Node, ORIGIN_HEADER, Ref, UpdateDesk, UpdateNode, Session, UpdateSession, Machine,
+        ApiToken, CreatedToken, NewToken,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -153,4 +154,38 @@ pub async fn create_ref(node: i64, url: String) -> Result<Ref, ApiError> {
 
 pub async fn delete_ref(id: i64) -> Result<(), ApiError> {
     delete(&format!("/api/refs/{id}")).await
+}
+
+// ---------------------------------------------------------------- sessions, machines, tokens
+
+pub async fn sessions() -> Result<Vec<Session>, ApiError> {
+    get("/api/sessions").await
+}
+
+pub async fn update_session(id: i64, upd: UpdateSession) -> Result<Session, ApiError> {
+    send(Request::patch(&format!("/api/sessions/{id}")), &upd).await
+}
+
+pub async fn delete_session(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/sessions/{id}")).await
+}
+
+pub async fn machines() -> Result<Vec<Machine>, ApiError> {
+    get("/api/machines").await
+}
+
+pub async fn delete_machine(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/machines/{id}")).await
+}
+
+pub async fn tokens() -> Result<Vec<ApiToken>, ApiError> {
+    get("/api/tokens").await
+}
+
+pub async fn create_token(name: String, machine: String) -> Result<CreatedToken, ApiError> {
+    send(Request::post("/api/tokens"), &NewToken { name, machine }).await
+}
+
+pub async fn delete_token(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/tokens/{id}")).await
 }

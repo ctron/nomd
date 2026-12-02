@@ -14,3 +14,10 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 clap = { workspace = true }
 rpassword = { workspace = true }
+reqwest = { version = "0.13", features = ["json"] }
+gethostname = "1"
+serde_json.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+toml = "1"
+directories = "6"

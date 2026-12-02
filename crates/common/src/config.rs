@@ -156,6 +156,8 @@ pub struct ClientConfig {
     #[serde(with = "humantime_serde")]
     pub timeout: Duration,
     pub spool_dir: Option<PathBuf>,
+    /// Send prompts (truncated) to name sessions and show where they are.
+    pub send_prompts: bool,
     pub agents: BTreeMap<String, AgentConfig>,
 }
 
@@ -190,6 +192,7 @@ impl Default for ClientConfig {
             machine: String::new(),
             timeout: Duration::from_secs(2),
             spool_dir: None,
+            send_prompts: true,
             agents,
         }
     }
@@ -205,7 +208,10 @@ machine = ""
 # Timeout for reporting to the server; hooks never block the agent longer
 timeout = "2s"
 # Where reports are queued while the server is unreachable
-# spool_dir = "~/.cache/nomd/spool"
+# (default: ~/.cache/nomd/spool)
+# spool_dir = "/path/to/spool"
+# Send prompts (truncated) to name sessions and show where they are
+send_prompts = true
 
 [agents.claude]
 resume_cmd = "claude --resume {session_id}"

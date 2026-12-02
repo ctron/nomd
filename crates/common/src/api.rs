@@ -1,5 +1,6 @@
 //! JSON request/response bodies of the REST API.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -46,11 +47,11 @@ pub struct UpdateDesk {
 // ---------------------------------------------------------------- nodes
 
 macro_rules! string_enum {
-    ($(#[$m:meta])* $name:ident { $($variant:ident = $s:literal),+ $(,)? } default $default:ident) => {
+    ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $variant:ident = $s:literal),+ $(,)? } default $default:ident) => {
         $(#[$m])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
-        pub enum $name { $($variant),+ }
+        pub enum $name { $($(#[$vm])* $variant),+ }
 
         impl $name {
             pub const ALL: &[Self] = &[$(Self::$variant),+];
@@ -90,6 +91,7 @@ string_enum!(
 
 pub const DEFAULT_NODE_W: f64 = 220.0;
 pub const DEFAULT_NODE_H: f64 = 96.0;
+pub const SESSION_NODE_H: f64 = 132.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
@@ -104,6 +106,9 @@ pub struct Node {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// For session nodes: the linked coding-assistant session
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<i64>,
     pub version: i64,
 }
 
@@ -122,6 +127,9 @@ pub struct NewNode {
     pub x: f64,
     #[serde(default)]
     pub y: f64,
+    /// Creates a session node (kind must be `session`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<i64>,
 }
 
 /// Partial update. When `version` is given, the update fails with 409 if the
@@ -193,11 +201,15 @@ pub enum Change {
     EdgeDeleted { id: i64, desk_id: i64 },
     Ref(Ref),
     RefDeleted { id: i64, node_id: i64, desk_id: i64 },
+    /// Sessions are not bound to a desk.
+    Session(Session),
+    SessionDeleted { id: i64 },
 }
 
 impl Change {
-    pub fn desk_id(&self) -> i64 {
-        match self {
+    /// The desk a change belongs to, `None` for user-wide changes (sessions).
+    pub fn desk_id(&self) -> Option<i64> {
+        Some(match self {
             Self::Desk(d) => d.id,
             Self::DeskDeleted { id } => *id,
             Self::Node(n) => n.desk_id,
@@ -206,7 +218,8 @@ impl Change {
             | Self::RefDeleted { desk_id, .. } => *desk_id,
             Self::Ref(r) => r.desk_id,
             Self::Edge(e) => e.desk_id,
-        }
+            Self::Session(_) | Self::SessionDeleted { .. } => return None,
+        })
     }
 }
 
@@ -226,7 +239,7 @@ pub enum ServerEvent {
     Hello,
     /// Events were dropped (slow client); reload the state.
     Resync,
-    Change(ChangeEvent),
+    Change(Box<ChangeEvent>),
 }
 
 // ---------------------------------------------------------------- references
@@ -257,4 +270,154 @@ pub struct Ref {
 pub struct NewRef {
     /// A URL or `owner/repo#123`
     pub url: String,
+}
+
+// ---------------------------------------------------------------- machines & tokens
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Machine {
+    pub id: i64,
+    pub name: String,
+    pub hostname: Option<String>,
+    pub last_seen_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ApiToken {
+    pub id: i64,
+    pub name: String,
+    pub machine_id: Option<i64>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewToken {
+    pub name: String,
+    /// Name of the machine the token is for; created if missing.
+    pub machine: String,
+}
+
+/// Returned once on token creation.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CreatedToken {
+    pub token: ApiToken,
+    pub machine: Machine,
+    /// The secret; it cannot be retrieved later.
+    pub secret: String,
+}
+
+/// `nomd login`: exchange credentials for a machine token.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MachineLogin {
+    pub username: String,
+    pub password: String,
+    pub machine: String,
+    #[serde(default)]
+    pub hostname: Option<String>,
+}
+
+// ---------------------------------------------------------------- sessions
+
+string_enum!(SessionState {
+    /// The agent is working
+    Active = "active",
+    /// The agent needs input or a permission decision
+    Waiting = "waiting",
+    /// Turn finished, waiting for the next prompt
+    Idle = "idle",
+    /// The agent process exited (the session can be resumed)
+    Ended = "ended",
+    /// Done with, hidden by default
+    Archived = "archived",
+} default Active);
+
+string_enum!(TodoStatus {
+    Pending = "pending",
+    InProgress = "in_progress",
+    Completed = "completed",
+} default Pending);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Todo {
+    pub content: String,
+    #[serde(default)]
+    pub status: TodoStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    pub id: i64,
+    pub machine_id: i64,
+    pub machine: String,
+    /// claude, opencode, codex, vibe, ...
+    pub agent: String,
+    pub external_id: String,
+    pub cwd: Option<String>,
+    pub git_repo: Option<String>,
+    pub git_branch: Option<String>,
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    pub last_prompt: Option<String>,
+    pub state: SessionState,
+    pub resume_cmd: Option<String>,
+    pub started_at: DateTime<Utc>,
+    pub last_activity_at: DateTime<Utc>,
+    pub todos: Vec<Todo>,
+    pub version: i64,
+}
+
+impl Session {
+    pub fn display_title(&self) -> String {
+        self.title
+            .clone()
+            .or_else(|| self.git_branch.as_ref().map(|b| format!("{} @ {b}", self.agent)))
+            .unwrap_or_else(|| format!("{} session", self.agent))
+    }
+
+    pub fn todo_progress(&self) -> (usize, usize) {
+        let done = self.todos.iter().filter(|t| t.status == TodoStatus::Completed).count();
+        (done, self.todos.len())
+    }
+}
+
+/// What agents report (via hooks, the CLI or MCP). Only fields that are set
+/// are changed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SessionReport {
+    pub agent: String,
+    pub external_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<SessionState>,
+    /// Replaces the todo list when present
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todos: Option<Vec<Todo>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_cmd: Option<String>,
+    /// Name of the reported event, for the activity log (e.g. `prompt`, `stop`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    /// When it happened (reports may be delivered late from the offline queue)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UpdateSession {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<SessionState>,
 }

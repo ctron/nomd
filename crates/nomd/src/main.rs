@@ -1,3 +1,4 @@
+mod client;
 mod cmd;
 
 use clap::{Parser, Subcommand};
@@ -24,6 +25,38 @@ enum Command {
     /// Manage users (server side, works directly on the database)
     #[command(subcommand)]
     User(cmd::user::UserCmd),
+    /// Register this machine with a nomd server and store its token
+    Login {
+        /// Server URL, e.g. https://nomd.example.com
+        #[arg(long)]
+        server: String,
+        /// Name of this machine (default: the host name)
+        #[arg(long)]
+        machine: Option<String>,
+        #[arg(long)]
+        username: Option<String>,
+    },
+    /// Report the state of a coding-agent session
+    Report(cmd::report::ReportArgs),
+    /// Handle a coding-agent hook (reads the hook payload from stdin; never fails)
+    Hook {
+        /// claude, or generic (stdin is a session report as JSON)
+        agent: String,
+    },
+    /// List coding-agent sessions
+    Sessions {
+        /// Include archived sessions
+        #[arg(long)]
+        all: bool,
+    },
+    /// Resume a session in its directory (or print how to, on another machine)
+    Resume {
+        /// Session id (see `nomd sessions` or the web UI)
+        id: i64,
+        /// Only print the command
+        #[arg(long)]
+        print: bool,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -33,5 +66,12 @@ fn main() -> anyhow::Result<()> {
         Command::Serve => rt.block_on(cmd::serve::run(cli.config)),
         Command::Config(c) => c.run(cli.config),
         Command::User(c) => rt.block_on(c.run(cli.config)),
+        Command::Login { server, machine, username } => {
+            rt.block_on(cmd::login::run(cli.config, server, machine, username))
+        }
+        Command::Report(args) => rt.block_on(cmd::report::run(cli.config, args)),
+        Command::Hook { agent } => rt.block_on(cmd::hook::run(cli.config, agent)),
+        Command::Sessions { all } => rt.block_on(cmd::sessions::list(cli.config, all)),
+        Command::Resume { id, print } => rt.block_on(cmd::resume::run(cli.config, id, print)),
     }
 }
