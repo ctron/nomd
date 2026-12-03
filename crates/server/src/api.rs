@@ -32,6 +32,8 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
     )
     .route("/nodes/{id}/move", web::post().to(move_node))
     .route("/nodes/{id}/start", web::post().to(start_node))
+    .route("/nodes/{id}/remote-links", web::get().to(remote_links))
+    .route("/remote-links/{id}", web::delete().to(forget_remote_link))
     .route("/edges/{id}", web::delete().to(delete_edge))
     .route("/nodes/{id}/refs", web::post().to(create_ref))
     .route("/refs/{id}", web::delete().to(delete_ref))
@@ -134,8 +136,18 @@ async fn move_node(
     id: web::Path<i64>,
     body: web::Json<MoveNode>,
 ) -> Res {
-    let n = service::nodes::move_to(&ctx(&state, &user, o), *id, body.portal).await?;
+    let n = service::nodes::move_to(&ctx(&state, &user, o), *id, body.into_inner()).await?;
     Ok(HttpResponse::Ok().json(n))
+}
+
+async fn remote_links(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    let l = service::nodes::remote_links(&ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::Ok().json(l))
+}
+
+async fn forget_remote_link(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    service::nodes::forget_remote_link(&ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::NoContent().finish())
 }
 
 async fn get_node(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {

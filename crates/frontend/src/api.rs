@@ -6,7 +6,7 @@ use nomd_common::{
     api::{
         Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, NewRef,
         Node, ORIGIN_HEADER, Ref, UpdateDesk, UpdateNode, Session, UpdateSession, Machine,
-        ApiToken, CreatedToken, NewToken, MoveNode, UpdateMe,
+        ApiToken, CreatedToken, NewToken, MoveNode, UpdateMe, RemoteLink,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -138,7 +138,20 @@ pub async fn update_node(id: i64, upd: UpdateNode) -> Result<Node, ApiError> {
 
 /// Move a card to the desk a portal leads to.
 pub async fn move_node(id: i64, portal: i64) -> Result<Node, ApiError> {
-    send(Request::post(&format!("/api/nodes/{id}/move")), &MoveNode { portal }).await
+    send(Request::post(&format!("/api/nodes/{id}/move")), &MoveNode { portal: Some(portal), desk: None }).await
+}
+
+/// Move a card to a desk picked from a list.
+pub async fn move_to_desk(id: i64, desk: i64) -> Result<Node, ApiError> {
+    send(Request::post(&format!("/api/nodes/{id}/move")), &MoveNode { portal: None, desk: Some(desk) }).await
+}
+
+pub async fn remote_links(id: i64) -> Result<Vec<RemoteLink>, ApiError> {
+    get(&format!("/api/nodes/{id}/remote-links")).await
+}
+
+pub async fn forget_remote_link(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/remote-links/{id}")).await
 }
 
 pub async fn update_me(upd: UpdateMe) -> Result<Me, ApiError> {

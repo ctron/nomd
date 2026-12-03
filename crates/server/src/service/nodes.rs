@@ -3,7 +3,7 @@ use crate::error::ApiError;
 use chrono::Utc;
 use nomd_common::{
     api::{
-        Change, DEFAULT_NODE_H, DEFAULT_NODE_W, Edge, EdgeKind, MoveLinks, NewNode, Node, NodeKind,
+        Change, DEFAULT_NODE_H, DEFAULT_NODE_W, Edge, EdgeKind, MoveLinks, MoveNode, NewNode, Node, NodeKind, RemoteLink,
         PORTAL_NODE_H, PORTAL_NODE_W, SESSION_NODE_H, UpdateNode,
     },
     desk::creates_cycle,
@@ -338,18 +338,40 @@ async fn add_edge(
     Ok(Some(e))
 }
 
-/// Move a card to the desk a portal (on the same desk) leads to. Its
-/// connections to cards that stay behind attach to the portal and/or become
-/// card links, as the user chose (`MoveLinks`).
-pub async fn move_to(ctx: &Ctx<'_>, id: i64, portal_id: i64) -> Result<Node, ApiError> {
+/// Move a card to another desk: through a portal (dropped on it), or to a
+/// desk picked from a list, through a portal to it if this desk has one.
+/// Through a portal, its connections to cards that stay behind attach to the
+/// portal and/or become card links, as the user chose (`MoveLinks`); without
+/// one they are only remembered. Either way they come back when the cards
+/// are on one desk again.
+pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiError> {
     let n = owned(ctx, id).await?;
-    let portal = owned(ctx, portal_id).await?;
-    let target = portal
-        .target_desk_id
-        .ok_or_else(|| ApiError::BadRequest("cards can only be dropped on portals".into()))?;
-    if portal.desk_id != n.desk_id {
-        return Err(ApiError::BadRequest("the portal is on another desk".into()));
-    }
+    let (target, portal_id) = match (to.portal, to.desk) {
+        (Some(portal_id), None) => {
+            let portal = owned(ctx, portal_id).await?;
+            let target = portal
+                .target_desk_id
+                .ok_or_else(|| ApiError::BadRequest("cards can only be dropped on portals".into()))?;
+            if portal.desk_id != n.desk_id {
+                return Err(ApiError::BadRequest("the portal is on another desk".into()));
+            }
+            (target, Some(portal_id))
+        }
+        (None, Some(desk)) => {
+            desks::owned(ctx, desk).await?;
+            if desk == n.desk_id {
+                return Err(ApiError::BadRequest("the card is on this desk already".into()));
+            }
+            let portal = node::Entity::find()
+                .filter(node::Column::DeskId.eq(n.desk_id))
+                .filter(node::Column::TargetDeskId.eq(desk))
+                .order_by_asc(node::Column::Id)
+                .one(ctx.db)
+                .await?;
+            (desk, portal.map(|p| p.id))
+        }
+        _ => return Err(ApiError::BadRequest("give either a portal or a desk".into())),
+    };
     if n.target_desk_id.is_some() {
         return Err(ApiError::BadRequest("portals cannot be moved to another desk".into()));
     }
@@ -367,10 +389,12 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, portal_id: i64) -> Result<Node, Api
         }
     }
     let mode = super::users::move_links(ctx.db, ctx.user_id).await?;
-    let (to_portal, to_refs) = match mode {
-        MoveLinks::Portal => (true, false),
-        MoveLinks::Reference => (false, true),
-        MoveLinks::Both => (true, true),
+    let (to_portal, to_refs) = match (portal_id, mode) {
+        // no portal: only remembered
+        (None, _) => (false, false),
+        (Some(_), MoveLinks::Portal) => (true, false),
+        (Some(_), MoveLinks::Reference) => (false, true),
+        (Some(_), MoveLinks::Both) => (true, true),
     };
 
     let txn = ctx.db.begin().await?;
@@ -444,7 +468,7 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, portal_id: i64) -> Result<Node, Api
         let other = if outgoing { e.to_node } else { e.from_node };
         let kind: EdgeKind = e.kind.parse().unwrap_or_default();
         let ends = |a: i64, b: i64| if outgoing { (a, b, kind) } else { (b, a, kind) };
-        if other == portal_id {
+        if Some(other) == portal_id {
             // stood for cards on the target desk: reunited above
             continue;
         }
@@ -457,7 +481,7 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, portal_id: i64) -> Result<Node, Api
             }
             continue;
         }
-        if to_portal {
+        if to_portal && let Some(portal_id) = portal_id {
             new_edges.extend(add_edge(&txn, source, ends(portal_id, other), &mut source_edges, true).await?);
             if let Some(back) = back {
                 new_edges.extend(add_edge(&txn, target, ends(id, back), &mut target_edges, true).await?);
@@ -580,4 +604,37 @@ async fn target_portals_to(db: &impl ConnectionTrait, desk: i64, to: i64) -> Res
         .into_iter()
         .map(|p| p.id)
         .collect())
+}
+
+/// The remembered connections of a card to cards on other desks.
+pub async fn remote_links(ctx: &Ctx<'_>, id: i64) -> Result<Vec<RemoteLink>, ApiError> {
+    let n = owned(ctx, id).await?;
+    let mut out = Vec::new();
+    for l in links_of(ctx.db, id).await? {
+        let Some(o) = node::Entity::find_by_id(partner(&l, id)).one(ctx.db).await? else { continue };
+        if o.desk_id == n.desk_id {
+            continue;
+        }
+        let desk = desks::owned(ctx, o.desk_id).await?;
+        out.push(RemoteLink {
+            id: l.id,
+            kind: l.kind.parse().unwrap_or_default(),
+            outgoing: l.from_node == id,
+            node_id: o.id,
+            title: o.title,
+            desk_id: desk.id,
+            desk: desk.name,
+        });
+    }
+    out.sort_by(|a, b| (&a.desk, &a.title).cmp(&(&b.desk, &b.title)));
+    Ok(out)
+}
+
+/// Forget a remembered connection (it will not come back).
+pub async fn forget_remote_link(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
+    let l = moved_link::Entity::find_by_id(id).one(ctx.db).await?.ok_or(ApiError::NotFound)?;
+    // both cards belong to the same user; checking one is enough
+    owned(ctx, l.from_node).await?;
+    moved_link::Entity::delete_by_id(id).exec(ctx.db).await?;
+    Ok(())
 }

@@ -30,6 +30,9 @@ Open http://localhost:8080.
   move the card there; double-click it to open that desk. Connections to cards that stay behind
   attach to the desk link, or become card links (`#12`) on both cards, or both (see **Settings**).
   When the cards meet again on one desk, their connection comes back and those stand-ins go.
+- **Move to desk** in the side panel moves a card to any desk: through a desk link to that desk if
+  there is one on this desk (as if dropped on it), otherwise its connections are only remembered.
+  The side panel lists a card's **connections on other desks** (click to open the other card, × to forget).
 - Every open tab is updated live; concurrent edits of the same node are detected (no silent overwrite).
 
 ## Coding-agent sessions

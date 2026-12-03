@@ -236,7 +236,9 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                     ></textarea>
                 </label>
                 <super::refs::RefEditor state node_id=id />
+                <RemoteLinks state node />
                 {move || node.with(|n| n.session_id.is_none()).then(|| view! { <StartBox state node /> })}
+                <MoveBox state node />
                 {move || stale().then(|| view! { <div class="warn">"Changed elsewhere since you started editing."</div> })}
                 <div class="row">
                     <button type="submit" disabled=move || !dirty.get() || saving.get()>"Save"</button>
@@ -449,5 +451,95 @@ fn StartBox(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                 "You can also drag a running session from the Sessions list onto this card."
             </p>
         </div>
+    }
+}
+
+/// "Move to desk…": through a desk link to that desk if this desk has one,
+/// else the card's connections are only remembered.
+#[component]
+fn MoveBox(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
+    let id = node.with_untracked(|n| n.id);
+    let desks = move || {
+        let here = state.desk_id;
+        state.desks.with(|m| m.values().filter(|d| d.id != here).map(|d| (d.id, d.name.clone())).collect::<Vec<_>>())
+    };
+    let move_to = move |ev: leptos::ev::Event| {
+        let Ok(desk) = event_target_value(&ev).parse::<i64>() else { return };
+        let name = state.desks.with_untracked(|m| m.get(&desk).map(|d| d.name.clone())).unwrap_or_default();
+        let title = node.with_untracked(|n| n.title.clone());
+        spawn_local(async move {
+            match api::move_to_desk(id, desk).await {
+                Ok(_) => {
+                    state.remove_node(id);
+                    state.refresh_desks();
+                    state.show_notice(format!("Moved \u{201c}{title}\u{201d} to {name}"));
+                }
+                Err(e) => state.show_error(e.to_string()),
+            }
+        });
+    };
+    view! {
+        <label class="move-box">
+            "Move to desk"
+            <select on:change=move_to prop:value="">
+                <option value="" disabled selected>"choose a desk…"</option>
+                {move || desks().into_iter().map(|(id, name)| view! { <option value=id.to_string()>{name}</option> }).collect_view()}
+            </select>
+        </label>
+    }
+}
+
+/// Connections to cards on other desks, remembered when one of them moved;
+/// they come back when both are on one desk again.
+#[component]
+fn RemoteLinks(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
+    let id = node.with_untracked(|n| n.id);
+    // reload when the card changes, or cards move between desks
+    let links = LocalResource::new(move || {
+        node.with(|n| n.version);
+        state.desks.track();
+        api::remote_links(id)
+    });
+    let forget = move |link: i64| {
+        spawn_local(async move {
+            match api::forget_remote_link(link).await {
+                Ok(()) => links.refetch(),
+                Err(e) => state.show_error(e.to_string()),
+            }
+        });
+    };
+    move || {
+        let list = links.get().and_then(Result::ok).unwrap_or_default();
+        (!list.is_empty()).then(|| view! {
+            <div class="remote-links">
+                <span class="field-label">"Connections on other desks"</span>
+                <ul>
+                    {list.into_iter().map(|l| {
+                        let verb = match (l.kind, l.outgoing) {
+                            (EdgeKind::DependsOn, true) => "depends on",
+                            (EdgeKind::DependsOn, false) => "is needed by",
+                            (EdgeKind::RelatesTo, _) => "relates to",
+                        };
+                        let link = l.id;
+                        view! {
+                            <li>
+                                <span class="muted small">{verb}</span>
+                                " "
+                                <a href=format!("/node/{}", l.node_id)>{l.title}</a>
+                                <span class="muted small">{format!(" ({})", l.desk)}</span>
+                                <button
+                                    type="button"
+                                    class="link small"
+                                    title="Forget: it will not come back when the cards meet again"
+                                    on:click=move |_| forget(link)
+                                >
+                                    "×"
+                                </button>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </div>
+        })
     }
 }

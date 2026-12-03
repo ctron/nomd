@@ -267,3 +267,59 @@ async fn connections_come_back_when_cards_meet_again() {
     let _: Node = json_of!(app, post, &ta, mv(d.id), json!({"portal": a_old.id}));
     assert_eq!(edge_names!(app, &ta, old.id), names(&[("d", "depends_on", "e")]));
 }
+
+#[actix_web::test]
+async fn moving_to_a_desk_from_a_list() {
+    let (db, ta, tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+    let nodes = |d: i64| format!("/api/desks/{d}/nodes");
+    let mv = |n: i64| format!("/api/nodes/{n}/move");
+    let remote = |n: i64| format!("/api/nodes/{n}/remote-links");
+
+    let work: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let later: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Later"}));
+    let archive: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Archive"}));
+    let mk = |t: &str| json!({"title": t});
+    let a: Node = json_of!(app, post, &ta, nodes(work.id), mk("a"));
+    let b: Node = json_of!(app, post, &ta, nodes(work.id), mk("b"));
+    let r = call!(app, post, &ta, format!("/api/desks/{}/edges", work.id), json!({"from": a.id, "to": b.id}));
+    assert_eq!(r.status(), StatusCode::CREATED);
+
+    assert_eq!(call!(app, post, &ta, mv(a.id), json!({"desk": work.id})).status(), StatusCode::BAD_REQUEST, "same desk");
+    assert_eq!(call!(app, post, &ta, mv(a.id), json!({})).status(), StatusCode::BAD_REQUEST, "nowhere");
+    assert_eq!(call!(app, post, &tb, mv(a.id), json!({"desk": later.id})).status(), StatusCode::NOT_FOUND);
+
+    // no desk link to Later on Work: nothing on the desks, only remembered
+    let moved: Node = json_of!(app, post, &ta, mv(a.id), json!({"desk": later.id}));
+    assert_eq!(moved.desk_id, later.id);
+    assert_eq!(edge_names!(app, &ta, work.id), vec![]);
+    assert_eq!(edge_names!(app, &ta, later.id), vec![]);
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", later.id), json!({}));
+    assert!(snap.refs.is_empty());
+    let la: Vec<RemoteLink> = json_of!(app, get, &ta, remote(a.id), json!({}));
+    let lb: Vec<RemoteLink> = json_of!(app, get, &ta, remote(b.id), json!({}));
+    assert_eq!((la.len(), lb.len()), (1, 1));
+    assert_eq!((la[0].node_id, la[0].desk.as_str(), la[0].outgoing, la[0].kind), (b.id, "Work", true, EdgeKind::DependsOn));
+    assert_eq!((lb[0].node_id, lb[0].desk.as_str(), lb[0].outgoing), (a.id, "Later", false));
+    assert_eq!(call!(app, get, &tb, remote(a.id), json!({})).status(), StatusCode::NOT_FOUND);
+
+    // b follows: connected again, nothing left to list
+    let _: Node = json_of!(app, post, &ta, mv(b.id), json!({"desk": later.id}));
+    assert_eq!(edge_names!(app, &ta, later.id), names(&[("a", "depends_on", "b")]));
+    let la: Vec<RemoteLink> = json_of!(app, get, &ta, remote(a.id), json!({}));
+    assert!(la.is_empty());
+
+    // with a desk link to the target: as if dropped on it (setting: portal)
+    let _: Node = json_of!(app, post, &ta, nodes(later.id), json!({"kind": "portal", "title": "", "target_desk_id": archive.id}));
+    let _: Node = json_of!(app, post, &ta, mv(a.id), json!({"desk": archive.id}));
+    assert_eq!(edge_names!(app, &ta, later.id), names(&[("Archive", "depends_on", "b")]));
+    let lb: Vec<RemoteLink> = json_of!(app, get, &ta, remote(b.id), json!({}));
+    assert_eq!(lb.len(), 1);
+
+    // forgetting: it does not come back
+    assert_eq!(call!(app, delete, &tb, format!("/api/remote-links/{}", lb[0].id), json!({})).status(), StatusCode::NOT_FOUND);
+    assert_eq!(call!(app, delete, &ta, format!("/api/remote-links/{}", lb[0].id), json!({})).status(), StatusCode::NO_CONTENT);
+    let _: Node = json_of!(app, post, &ta, mv(b.id), json!({"desk": archive.id}));
+    assert_eq!(edge_names!(app, &ta, archive.id), vec![]);
+}

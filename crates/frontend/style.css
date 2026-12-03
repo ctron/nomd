@@ -189,7 +189,7 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .ref-github_issue .ref-kind { color: #1a7f37; }
 .ref-jira .ref-kind { color: #0c66e4; }
 .ref-editor { display: flex; flex-direction: column; gap: .35rem; }
-.ref-editor .field-label { font-size: .9rem; color: var(--muted); }
+.field-label { font-size: .9rem; color: var(--muted); }
 .ref-editor ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
 .ref-editor li { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
 .ref-editor .row input { flex: 1; min-width: 0; }
@@ -367,3 +367,11 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 /* many pills (agent, state, status, kind): wrap instead of overflowing; the time stays on the right */
 .node.session .node-head { flex-wrap: wrap; row-gap: .2rem; }
 .node.session .node-head > .muted { white-space: nowrap; margin-left: auto; }
+
+/* moving a card to another desk, and its connections over there */
+.move-box { display: flex; flex-direction: column; gap: .3rem; font-size: .9rem; color: var(--muted); }
+.move-box select { font: inherit; font-size: .95rem; padding: .3rem .4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
+.remote-links ul { list-style: none; margin: .3rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .2rem; }
+.remote-links li { display: flex; align-items: baseline; gap: .25rem; flex-wrap: wrap; font-size: .85rem; }
+.remote-links li .small { font-size: inherit; }
+.remote-links li button { margin-left: auto; padding: 0 .4rem; }

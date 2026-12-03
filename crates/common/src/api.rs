@@ -193,10 +193,28 @@ pub struct NewNode {
     pub target_desk_id: Option<i64>,
 }
 
-/// Move a card to another desk by dropping it on a portal.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Move a card to another desk: dropped on a portal, or picked from a list
+/// (`desk`; through a portal to that desk on this desk, if there is one).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct MoveNode {
-    pub portal: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portal: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk: Option<i64>,
+}
+
+/// A connection of a card to a card on another desk, remembered when one of
+/// them moved; it comes back when they are on one desk again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoteLink {
+    pub id: i64,
+    pub kind: EdgeKind,
+    /// this card -> the other one (else the other way round)
+    pub outgoing: bool,
+    pub node_id: i64,
+    pub title: String,
+    pub desk_id: i64,
+    pub desk: String,
 }
 
 /// Partial update. When `version` is given, the update fails with 409 if the
