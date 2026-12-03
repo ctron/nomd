@@ -88,6 +88,8 @@ pub fn Settings() -> impl IntoView {
                 </select>
             </label>
 
+            <crate::connections::Connections />
+
             <h2>"Connect a machine"</h2>
             <p>"On each machine where you run coding agents:"</p>
             <div class="resume">

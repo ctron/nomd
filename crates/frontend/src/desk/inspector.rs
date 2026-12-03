@@ -236,6 +236,15 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                     ></textarea>
                 </label>
                 <super::refs::RefEditor state node_id=id />
+                <Show when=move || { status.track(); super::refs::done_hint(state, id) }>
+                    <div class="done-hint">
+                        <span>"Everything this card references is closed."</span>
+                        <button type="button" class="small" on:click=move |_| {
+                            status.set(NodeStatus::Done);
+                            apply(UpdateNode { status: Some(NodeStatus::Done), ..Default::default() });
+                        }>"Mark done"</button>
+                    </div>
+                </Show>
                 <RemoteLinks state node />
                 {move || node.with(|n| n.session_id.is_none()).then(|| view! { <StartBox state node /> })}
                 <MoveBox state node />

@@ -2,6 +2,7 @@
 
 mod canvas;
 mod geom;
+mod import;
 mod inspector;
 mod refs;
 mod session;
@@ -39,6 +40,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let connect_kind = RwSignal::new(EdgeKind::DependsOn);
     let status = RwSignal::new(LiveStatus::Connecting);
     let show_inbox = RwSignal::new(false);
+    let show_import = RwSignal::new(false);
     // the session inbox closes on a click outside it (or its toggle), and on Escape
     let outside = window_event_listener(leptos::ev::pointerdown, move |ev| {
         use wasm_bindgen::JsCast;
@@ -56,6 +58,9 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let escape = window_event_listener(leptos::ev::keydown, move |ev| {
         if ev.key() == "Escape" && show_inbox.get_untracked() {
             show_inbox.set(false);
+        }
+        if ev.key() == "Escape" && show_import.get_untracked() {
+            show_import.set(false);
         }
     });
     on_cleanup(move || {
@@ -270,6 +275,17 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                         {move || other_desks().into_iter().map(|(id, name)| view! { <option value=id.to_string()>{name}</option> }).collect_view()}
                         <option value="new">"New desk…"</option>
                     </select>
+                    <button
+                        class="link"
+                        class:active=move || show_import.get()
+                        title="Make cards from GitHub or JIRA issues"
+                        on:click=move |_| {
+                            show_inbox.set(false);
+                            show_import.update(|v| *v = !*v);
+                        }
+                    >
+                        "Import"
+                    </button>
                     <span class="seg" title="Kind of new connections">
                         <button
                             class:active=move || connect_kind.get() == EdgeKind::DependsOn
@@ -289,7 +305,10 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                         data-inbox-toggle
                         class:active=move || show_inbox.get()
                         title="Sessions not on this desk"
-                        on:click=move |_| show_inbox.update(|v| *v = !*v)
+                        on:click=move |_| {
+                            show_import.set(false);
+                            show_inbox.update(|v| *v = !*v);
+                        }
                     >
                         {move || format!("Sessions ({})", session::inbox(state).len())}
                     </button>
@@ -324,6 +343,9 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                 </Show>
                 <Show when=move || show_inbox.get()>
                     <session::Inbox state viewport open=show_inbox />
+                </Show>
+                <Show when=move || show_import.get()>
+                    <import::ImportPanel state viewport open=show_import />
                 </Show>
                 {move || state.error.get().map(|e| view! {
                     <div class="toast" on:click=move |_| state.error.set(None)>{e}</div>

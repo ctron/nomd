@@ -188,6 +188,21 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .ref-github_pr .ref-kind { color: #8250df; }
 .ref-github_issue .ref-kind { color: #1a7f37; }
 .ref-jira .ref-kind { color: #0c66e4; }
+.ref-state { font-size: .62rem; padding: 0 .3rem; border-radius: .6rem; background: var(--bg); color: var(--muted); }
+.ref-state-open { background: #dafbe1; color: #1a7f37; }
+.ref-state-active { background: #ddf4ff; color: #0969da; }
+.ref-state-closed { background: #eee6fb; color: #8250df; }
+.ref-chip.ref-failed { border-style: dashed; border-color: #d1242f; }
+.ref-chip.ref-all-closed { background: #eee6fb; color: #8250df; border-color: #c8b4f0; font-weight: 600; }
+.ref-line { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.ref-title { font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ref-error { color: #d1242f; cursor: help; }
+.field-head { display: flex; align-items: baseline; justify-content: space-between; }
+.done-hint { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem .6rem;
+  border-radius: .4rem; background: #eee6fb; color: #5a32a3; font-size: .85rem; }
+.done-hint button { white-space: nowrap; }
+.connections .actions { display: flex; gap: .6rem; justify-content: flex-end; white-space: nowrap; }
+.connection-form { flex-wrap: wrap; align-items: flex-end; }
 .ref-editor { display: flex; flex-direction: column; gap: .35rem; }
 .field-label { font-size: .9rem; color: var(--muted); }
 .ref-editor ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .25rem; }
@@ -290,6 +305,24 @@ ul.todos li.todo-completed::before { content: "● "; color: #2fae5b; }
 .inbox-head { display: flex; gap: .3rem; align-items: center; }
 .inbox-title { font-weight: 600; }
 .inbox .all-sessions { margin-top: .6rem; }
+.import-panel { width: 26rem; display: flex; flex-direction: column; gap: .5rem; }
+.import-panel h3 { margin: 0; }
+.import-search { display: flex; flex-direction: column; gap: .35rem; }
+.import-search textarea { font: inherit; resize: vertical; }
+.import-search button { align-self: flex-end; }
+.import-results li { align-items: stretch; }
+.import-results label { display: flex; flex-direction: row; align-items: center; gap: .35rem; font-size: .85rem; color: var(--fg); }
+.import-results input[type=checkbox] { margin: 0; }
+.import-search select, .import-search textarea, .connection-form select {
+  font: inherit; padding: .4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+}
+.import-search select { width: 100%; }
+.connections td.status { min-width: 12rem; }
+.import-key { font-weight: 600; }
+.import-title { font-size: .9rem; }
+.import-title a { color: inherit; }
+.import-results li.on-desk { opacity: .6; }
+.import-panel > button { align-self: flex-end; }
 /* "mark as seen": a small round tick; filled once seen */
 button.tick {
   width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%; font-size: .8rem; line-height: 1;

@@ -1,4 +1,5 @@
 mod api;
+mod connections;
 mod desk;
 mod live;
 mod pages;

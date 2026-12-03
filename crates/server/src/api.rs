@@ -4,8 +4,8 @@ use crate::{AppState, auth::AuthUser, error::ApiError, service};
 use actix_web::{FromRequest, HttpRequest, HttpResponse, dev::Payload, web};
 use crate::auth::Via;
 use nomd_common::api::{
-    MoveNode, NewDesk, NewEdge, NewNode, NewRef, NewStart, NewToken, ORIGIN_HEADER, SessionReport, UpdateDesk,
-    UpdateNode, UpdateSession,
+    ImportRequest, MoveNode, NewDesk, NewEdge, NewIntegration, NewNode, NewRef, NewStart, NewToken, ORIGIN_HEADER,
+    SessionReport, UpdateDesk, UpdateIntegration, UpdateNode, UpdateSession,
 };
 use std::future::{Ready, ready};
 
@@ -36,7 +36,21 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
     .route("/remote-links/{id}", web::delete().to(forget_remote_link))
     .route("/edges/{id}", web::delete().to(delete_edge))
     .route("/nodes/{id}/refs", web::post().to(create_ref))
+    .route("/nodes/{id}/refs/refresh", web::post().to(refresh_refs))
     .route("/refs/{id}", web::delete().to(delete_ref))
+    .service(
+        web::resource("/integrations")
+            .route(web::get().to(list_integrations))
+            .route(web::post().to(create_integration)),
+    )
+    .service(
+        web::resource("/integrations/{id}")
+            .route(web::patch().to(update_integration))
+            .route(web::delete().to(delete_integration)),
+    )
+    .route("/integrations/{id}/check", web::post().to(check_integration))
+    .route("/integrations/{id}/search", web::get().to(search_integration))
+    .route("/desks/{id}/import", web::post().to(import_cards))
     .route("/sessions", web::get().to(list_sessions))
     .route("/sessions/report", web::post().to(report_session))
     .service(
@@ -194,7 +208,83 @@ async fn create_ref(
     body: web::Json<NewRef>,
 ) -> Res {
     let r = service::refs::create(&ctx(&state, &user, o), *id, body.into_inner()).await?;
+    if r.kind.is_remote() {
+        service::ref_sync::spawn(state.clone(), user.user_id, Some(vec![r.id]));
+    }
     Ok(HttpResponse::Created().json(r))
+}
+
+async fn refresh_refs(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    let refs = service::ref_sync::refresh_node(&state, &ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::Ok().json(refs))
+}
+
+async fn list_integrations(user: AuthUser, state: web::Data<AppState>, o: Origin) -> Res {
+    Ok(HttpResponse::Ok().json(service::integrations::list(&ctx(&state, &user, o)).await?))
+}
+
+async fn create_integration(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    body: web::Json<NewIntegration>,
+) -> Res {
+    let i = service::integrations::create(&ctx(&state, &user, o), &state.integrations, body.into_inner()).await?;
+    // references to that host can be fetched now
+    service::ref_sync::spawn(state.clone(), user.user_id, None);
+    Ok(HttpResponse::Created().json(i))
+}
+
+async fn update_integration(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    id: web::Path<i64>,
+    body: web::Json<UpdateIntegration>,
+) -> Res {
+    let i = service::integrations::update(&ctx(&state, &user, o), &state.integrations, *id, body.into_inner()).await?;
+    service::ref_sync::spawn(state.clone(), user.user_id, None);
+    Ok(HttpResponse::Ok().json(i))
+}
+
+async fn delete_integration(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    service::integrations::delete(&ctx(&state, &user, o), *id).await?;
+    Ok(HttpResponse::NoContent().finish())
+}
+
+async fn check_integration(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
+    let i = service::integrations::check(&ctx(&state, &user, o), &state.integrations, *id).await?;
+    if i.last_error.is_none() {
+        service::ref_sync::spawn(state.clone(), user.user_id, None);
+    }
+    Ok(HttpResponse::Ok().json(i))
+}
+
+#[derive(serde::Deserialize)]
+struct SearchQuery {
+    q: String,
+}
+
+async fn search_integration(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    id: web::Path<i64>,
+    q: web::Query<SearchQuery>,
+) -> Res {
+    let items = service::integrations::search(&ctx(&state, &user, o), &state.integrations, *id, &q.q).await?;
+    Ok(HttpResponse::Ok().json(items))
+}
+
+async fn import_cards(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    id: web::Path<i64>,
+    body: web::Json<ImportRequest>,
+) -> Res {
+    let nodes = service::integrations::import(&ctx(&state, &user, o), &state.integrations, *id, body.into_inner()).await?;
+    Ok(HttpResponse::Created().json(nodes))
 }
 
 async fn delete_ref(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {

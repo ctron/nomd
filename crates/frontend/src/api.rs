@@ -7,6 +7,7 @@ use nomd_common::{
         Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, NewRef,
         Node, ORIGIN_HEADER, Ref, UpdateDesk, UpdateNode, Session, UpdateSession, Machine,
         ApiToken, CreatedToken, NewToken, MoveNode, UpdateMe, RemoteLink,
+        Integration, NewIntegration, UpdateIntegration, ImportItem, ImportRequest, Imported,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -176,6 +177,42 @@ pub async fn create_ref(node: i64, url: String) -> Result<Ref, ApiError> {
 
 pub async fn delete_ref(id: i64) -> Result<(), ApiError> {
     delete(&format!("/api/refs/{id}")).await
+}
+
+/// Fetch the card's GitHub/JIRA references now.
+pub async fn refresh_refs(node: i64) -> Result<Vec<Ref>, ApiError> {
+    send(Request::post(&format!("/api/nodes/{node}/refs/refresh")), &()).await
+}
+
+// ---------------------------------------------------------------- integrations
+
+pub async fn integrations() -> Result<Vec<Integration>, ApiError> {
+    get("/api/integrations").await
+}
+
+pub async fn create_integration(new: NewIntegration) -> Result<Integration, ApiError> {
+    send(Request::post("/api/integrations"), &new).await
+}
+
+pub async fn update_integration(id: i64, upd: UpdateIntegration) -> Result<Integration, ApiError> {
+    send(Request::patch(&format!("/api/integrations/{id}")), &upd).await
+}
+
+pub async fn delete_integration(id: i64) -> Result<(), ApiError> {
+    delete(&format!("/api/integrations/{id}")).await
+}
+
+pub async fn check_integration(id: i64) -> Result<Integration, ApiError> {
+    send(Request::post(&format!("/api/integrations/{id}/check")), &()).await
+}
+
+pub async fn search_integration(id: i64, q: &str) -> Result<Vec<ImportItem>, ApiError> {
+    let q = String::from(js_sys::encode_uri_component(q));
+    get(&format!("/api/integrations/{id}/search?q={q}")).await
+}
+
+pub async fn import_cards(desk: i64, req: ImportRequest) -> Result<Imported, ApiError> {
+    send(Request::post(&format!("/api/desks/{desk}/import")), &req).await
 }
 
 // ---------------------------------------------------------------- sessions, machines, tokens

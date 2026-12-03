@@ -6,6 +6,7 @@ pub mod auth;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod integrations;
 pub mod key;
 pub mod service;
 
@@ -23,14 +24,21 @@ pub struct AppState {
     pub bus: events::EventBus,
     /// Keepalive interval of the event stream
     pub keepalive: std::time::Duration,
+    pub integrations: integrations::Integrations,
 }
 
 impl AppState {
+    /// With a secrets key that lives only as long as the process (tests).
     pub fn new(db: DatabaseConnection, config: &ServerConfig) -> Self {
+        Self::with_secrets(db, config, integrations::secrets::Secrets::ephemeral())
+    }
+
+    pub fn with_secrets(db: DatabaseConnection, config: &ServerConfig, secrets: integrations::secrets::Secrets) -> Self {
         Self {
             db,
             bus: events::EventBus::new(config.events.channel_capacity),
             keepalive: config.events.keepalive,
+            integrations: integrations::Integrations::new(&config.integrations, secrets),
         }
     }
 }
@@ -48,7 +56,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 
 pub async fn run(config: ServerConfig, db: DatabaseConnection) -> anyhow::Result<()> {
     let key = key::load_or_create(&config.server.data_dir)?;
-    let state = web::Data::new(AppState::new(db, &config));
+    let secrets = integrations::secrets::Secrets::load_or_create(&config.server.data_dir)?;
+    let state = web::Data::new(AppState::with_secrets(db, &config, secrets));
+    service::ref_sync::start_loop(state.clone());
     let ttl = actix_web::cookie::time::Duration::try_from(config.auth.session_ttl)?;
     let secure = config.auth.cookie_secure;
 

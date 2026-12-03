@@ -372,7 +372,7 @@ string_enum!(RefKind {
     Card = "card",
 } default Url);
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Ref {
     pub id: i64,
     pub node_id: i64,
@@ -380,11 +380,160 @@ pub struct Ref {
     pub kind: RefKind,
     pub key: String,
     pub url: String,
-    /// Fetched from the remote system (later)
+    /// Fetched from GitHub/JIRA (for card links: the card's title)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// As GitHub/JIRA names it: `open`, `merged`, `draft`, `In Review`, ...
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    /// The state, normalized
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<RefStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    /// Why the last fetch failed (no connection for the host, not visible, ...)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetch_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetched_at: Option<DateTime<Utc>>,
+}
+
+impl RefKind {
+    /// GitHub issues/PRs and JIRA issues: fetched from their system
+    pub fn is_remote(self) -> bool {
+        matches!(self, Self::GithubIssue | Self::GithubPr | Self::Jira)
+    }
+}
+
+string_enum!(
+    /// A referenced item's state, normalized: `Active` is in progress (a JIRA
+    /// status of that category, a draft PR), `Closed` also means merged/done.
+    RefStatus { Open = "open", Active = "active", Closed = "closed" } default Open
+);
+
+/// Should the card be offered to be set done: it isn't, and everything it
+/// references on GitHub/JIRA (at least one) is closed.
+pub fn all_refs_closed<'a>(refs: impl IntoIterator<Item = &'a Ref>) -> bool {
+    let mut any = false;
+    for r in refs.into_iter().filter(|r| r.kind.is_remote()) {
+        if r.status != Some(RefStatus::Closed) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+// ---------------------------------------------------------------- integrations
+
+string_enum!(IntegrationKind { Github = "github", Jira = "jira" } default Github);
+string_enum!(
+    /// `Basic`: user name (the JIRA Cloud account email) and API token;
+    /// `Token`: a bearer token (GitHub token, JIRA Server/DC personal access
+    /// token); `None`: anonymous, only what is public.
+    IntegrationAuth { None = "none", Token = "token", Basic = "basic" } default None
+);
+
+/// A connection to GitHub or a JIRA instance. The secret is never sent back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Integration {
+    pub id: i64,
+    pub kind: IntegrationKind,
+    pub name: String,
+    /// Web address; references are matched to the connection by its host
+    pub base_url: String,
+    pub api_url: String,
+    pub auth: IntegrationAuth,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    pub has_secret: bool,
+    /// Who the connection acts as, from the last check
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<DateTime<Utc>>,
+    /// The search the import starts with, if there is a sensible one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_query: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct NewIntegration {
+    pub kind: IntegrationKind,
+    /// Defaults to "GitHub" or the JIRA host
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Defaults to https://github.com for GitHub
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// Defaults to https://api.github.com (GitHub Enterprise: <base>/api/v3),
+    /// for JIRA the base URL
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_url: Option<String>,
+    #[serde(default)]
+    pub auth: IntegrationAuth,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+}
+
+/// Only the fields that are set change; a new secret replaces the old one.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UpdateIntegration {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<IntegrationAuth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+    /// Where the API is, when not where the web address says; empty: the default again
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_url: Option<String>,
+}
+
+/// A search result, to be imported as a card.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImportItem {
+    pub url: String,
+    pub key: String,
+    pub title: String,
+    pub state: String,
+    pub status: RefStatus,
+    /// The kind the card gets
+    pub kind: NodeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    /// One of the user's cards references it already
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_desk: Option<DeskName>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeskName {
+    pub id: i64,
+    pub name: String,
+}
+
+/// The cards made by an import, with their references.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Imported {
+    pub nodes: Vec<Node>,
+    pub refs: Vec<Ref>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ImportRequest {
+    pub urls: Vec<String>,
+    /// Where the first card goes; the others are laid out in a grid
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

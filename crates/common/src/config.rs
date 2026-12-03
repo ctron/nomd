@@ -29,6 +29,7 @@ pub struct ServerConfig {
     pub database: DatabaseSection,
     pub auth: AuthSection,
     pub events: EventsSection,
+    pub integrations: IntegrationsSection,
     pub log: LogSection,
 }
 
@@ -100,6 +101,27 @@ impl Default for EventsSection {
     }
 }
 
+/// Fetching the state of referenced GitHub issues/PRs and JIRA issues.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IntegrationsSection {
+    /// How often references of open cards are refreshed (done cards: daily)
+    #[serde(with = "humantime_serde")]
+    pub refresh: Duration,
+    /// Timeout of one request to GitHub or JIRA
+    #[serde(with = "humantime_serde")]
+    pub timeout: Duration,
+}
+
+impl Default for IntegrationsSection {
+    fn default() -> Self {
+        Self {
+            refresh: Duration::from_secs(15 * 60),
+            timeout: Duration::from_secs(15),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LogSection {
@@ -139,6 +161,13 @@ cookie_secure = false
 keepalive = "15s"
 # Per-user buffer of change events
 channel_capacity = 1024
+
+[integrations]
+# How often the state of referenced GitHub/JIRA issues is refreshed
+# (references of done cards: daily). Credentials are set per user in the web UI.
+refresh = "15m"
+# Timeout of one request to GitHub or JIRA
+timeout = "15s"
 
 [log]
 level = "info"

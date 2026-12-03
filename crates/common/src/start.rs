@@ -84,7 +84,7 @@ mod tests {
             key: "o/r#5".into(),
             url: "https://github.com/o/r/issues/5".into(),
             title: Some("Login broken".into()),
-            state: None,
+            ..Default::default()
         }];
         let p = prompt(&card, "Work", &refs, &[Dependency { node: &dep, handoff: Some("cookie is lost") }]);
         for want in ["card #42", "Fix login", "Safari only", "Login broken: https://github.com/o/r/issues/5", "#7 [done] Find the cause", "> cookie is lost", "update_node"] {

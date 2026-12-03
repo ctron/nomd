@@ -11,6 +11,10 @@ pub struct Model {
     pub url: String,
     pub title: Option<String>,
     pub state: Option<String>,
+    /// open | active | closed
+    pub status: Option<String>,
+    pub assignee: Option<String>,
+    pub fetch_error: Option<String>,
     pub fetched_at: Option<ChronoDateTimeUtc>,
     pub created_at: ChronoDateTimeUtc,
 }

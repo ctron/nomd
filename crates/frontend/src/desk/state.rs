@@ -169,7 +169,9 @@ impl DeskState {
     }
 
     pub fn upsert_ref(&self, r: Ref) {
-        if self.refs.with_untracked(|m| m.get(&r.id) == Some(&r)) {
+        // the same, or older than what is here: the background fetch may
+        // report before the response that created the reference arrives
+        if self.refs.with_untracked(|m| m.get(&r.id).is_some_and(|old| *old == r || old.fetched_at > r.fetched_at)) {
             return;
         }
         self.refs.update(|m| {

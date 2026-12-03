@@ -203,7 +203,9 @@ async fn references() {
     let req = test::TestRequest::get().uri(&format!("/api/desks/{}/snapshot", desk.id))
         .insert_header(auth(&ta)).to_request();
     let snap: DeskSnapshot = test::call_and_read_body_json(&app, req).await;
-    assert_eq!(snap.refs, vec![r.clone()]);
+    // (fetched in the background: without a connection for github.com, nothing is filled in)
+    let keys: Vec<_> = snap.refs.iter().map(|x| (x.id, x.key.as_str(), x.fetch_error.as_deref(), x.title.as_deref())).collect();
+    assert_eq!(keys, [(r.id, "a/b#7", None, None)]);
 
     let req = test::TestRequest::delete().uri(&format!("/api/refs/{}", r.id)).insert_header(auth(&ta)).to_request();
     assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NO_CONTENT);

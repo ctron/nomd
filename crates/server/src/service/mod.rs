@@ -1,7 +1,9 @@
 pub mod desks;
 pub mod edges;
+pub mod integrations;
 pub mod machines;
 pub mod nodes;
+pub mod ref_sync;
 pub mod refs;
 pub mod sessions;
 pub mod starts;

@@ -23,6 +23,10 @@ pub fn to_api(r: reference::Model, desk_id: i64) -> Result<Ref, ApiError> {
         url: r.url,
         title: r.title,
         state: r.state,
+        status: r.status.and_then(|s| s.parse().ok()),
+        assignee: r.assignee,
+        fetch_error: r.fetch_error,
+        fetched_at: r.fetched_at,
     })
 }
 
@@ -81,7 +85,8 @@ pub async fn insert_card_link(
 
 pub async fn create(ctx: &Ctx<'_>, node_id: i64, new: NewRef) -> Result<Ref, ApiError> {
     let n = nodes::owned(ctx, node_id).await?;
-    let parsed = nomd_common::refs::parse(&new.url).map_err(ApiError::BadRequest)?;
+    let integrations = super::integrations::models(ctx.db, ctx.user_id).await?;
+    let parsed = super::ref_sync::parse_ref(&integrations, &new.url).map_err(ApiError::BadRequest)?;
     if parsed.url.len() > 2000 {
         return Err(ApiError::BadRequest("link too long".into()));
     }

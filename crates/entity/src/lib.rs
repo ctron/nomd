@@ -3,6 +3,7 @@ pub mod api_token;
 pub mod card_start;
 pub mod desk;
 pub mod edge;
+pub mod integration;
 pub mod machine;
 pub mod moved_link;
 pub mod node;

@@ -63,22 +63,20 @@ pub fn parse(input: &str) -> Result<ParsedRef, String> {
         });
     }
 
-    // JIRA: .../browse/KEY-123 or ...?selectedIssue=KEY-123
-    let jira_key = segments
-        .windows(2)
-        .find(|w| w[0] == "browse" && is_jira_key(w[1]))
-        .map(|w| w[1].to_string())
-        .or_else(|| {
-            path_query
-                .split(['?', '&'])
-                .find_map(|kv| kv.strip_prefix("selectedIssue="))
-                .filter(|k| is_jira_key(k))
-                .map(str::to_string)
-        });
-    if let Some(key) = jira_key {
+    // JIRA: [/context]/browse/KEY-123 or ...?selectedIssue=KEY-123
+    let browse = segments.windows(2).position(|w| w[0] == "browse" && is_jira_key(w[1]));
+    let jira = browse.map(|i| (segments[1 + i].to_string(), &segments[..i])).or_else(|| {
+        path_query
+            .split(['?', '&'])
+            .find_map(|kv| kv.strip_prefix("selectedIssue="))
+            .filter(|k| is_jira_key(k))
+            .map(|k| (k.to_string(), &[][..]))
+    });
+    if let Some((key, context)) = jira {
+        let context: String = context.iter().map(|s| format!("/{s}")).collect();
         return Ok(ParsedRef {
             kind: RefKind::Jira,
-            url: format!("{scheme}://{host_l}/browse/{key}"),
+            url: format!("{scheme}://{host_l}{context}/browse/{key}"),
             key,
         });
     }
@@ -124,7 +122,8 @@ fn parse_github_short(input: &str) -> Option<ParsedRef> {
     })
 }
 
-fn is_jira_key(s: &str) -> bool {
+/// `PROJ-123`
+pub fn is_jira_key(s: &str) -> bool {
     let Some((project, number)) = s.split_once('-') else { return false };
     project.len() >= 2
         && project.chars().next().is_some_and(|c| c.is_ascii_uppercase())
@@ -176,6 +175,8 @@ mod tests {
         assert_eq!((r.kind, r.key.as_str()), (RefKind::Jira, "AB2-77"));
         assert_eq!(r.url, "https://example.atlassian.net/browse/AB2-77");
         assert_eq!(p("https://x.com/browse/proj-1").kind, RefKind::Url);
+        // a JIRA under a context path keeps it
+        assert_eq!(p("https://issues.apache.org/jira/browse/KAFKA-1?x=1").url, "https://issues.apache.org/jira/browse/KAFKA-1");
     }
 
     #[test]
