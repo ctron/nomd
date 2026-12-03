@@ -92,6 +92,7 @@ svg.edges marker path { fill: var(--muted); }
 .edge-hit { stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
 g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 
+/* Head and title never give up room: when a card is small, the rest is clipped at its bottom edge. */
 .node {
   --node-color: var(--border);
   position: absolute; display: flex; flex-direction: column; gap: .25rem;
@@ -104,12 +105,12 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .node.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 .node.dragging { box-shadow: 0 8px 20px rgb(0 0 0 / .18); cursor: grabbing; z-index: 1; }
 .node.done .node-title { text-decoration: line-through; color: var(--muted); }
-.node-head { display: flex; gap: .3rem; }
-.node-title { font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.node-head { display: flex; gap: .3rem; flex-shrink: 0; }
+.node-title { flex-shrink: 0; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .node-preview {
   font-size: .8rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere;
   /* the fade sits in the bottom padding: only text that does not fit fades out */
-  flex: 1 1 0; min-height: 2em; padding-bottom: .8em; overflow: hidden;
+  flex: 1 1 0; min-height: 0; padding-bottom: .8em; overflow: hidden;
   mask-image: linear-gradient(to bottom, black calc(100% - .8em), transparent);
 }
 .handle {

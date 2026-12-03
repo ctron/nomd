@@ -36,7 +36,7 @@ enum Gesture {
 
 /// Smallest card size when resizing (world units)
 const MIN_W: f64 = 120.0;
-const MIN_H: f64 = 56.0;
+const MIN_H: f64 = 72.0;
 
 fn closest(target: &Element, selector: &str) -> Option<Element> {
     target.closest(selector).ok().flatten()
