@@ -29,10 +29,6 @@ pub fn ago(t: DateTime<Utc>, now_ms: f64) -> String {
     }
 }
 
-pub fn copy_to_clipboard(text: &str) {
-    let _ = window().navigator().clipboard().write_text(text);
-}
-
 /// A "Copy" button that says whether the copy worked.
 #[component]
 pub fn CopyButton(#[prop(into)] text: String) -> impl IntoView {

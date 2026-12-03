@@ -3,7 +3,7 @@
 use crate::{
     api,
     desk::{resume_hint, state_class},
-    util::{ago, copy_to_clipboard, now_signal},
+    util::{CopyButton, ago, now_signal},
 };
 use leptos::{prelude::*, task::spawn_local};
 use nomd_common::api::{SessionState, UpdateSession};
@@ -89,7 +89,7 @@ pub fn SessionList() -> impl IntoView {
                                             <td class="muted">{move || ago(at, now.get())}</td>
                                             <td>
                                                 <code class="small">{hint}</code>
-                                                <button class="link small" on:click=move |_| copy_to_clipboard(&hint2)>"Copy"</button>
+                                                <CopyButton text=hint2 />
                                             </td>
                                             <td class="nowrap">
                                                 {if archived {

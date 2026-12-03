@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     api,
-    util::{ago, copy_to_clipboard, now_signal},
+    util::{CopyButton, ago, now_signal},
 };
 use leptos::{prelude::*, task::spawn_local};
 use nomd_common::api::{
@@ -472,14 +472,7 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                     </dl>
                     <div class="resume">
                         <code>{hint}</code>
-                        <button
-                            type="button"
-                            class="small"
-                            title="Copy"
-                            on:click=move |_| copy_to_clipboard(&hint2)
-                        >
-                            "Copy"
-                        </button>
+                        <CopyButton text=hint2 />
                     </div>
                     {cmd.map(|c| view! { <div class="muted small mono">{c}</div> })}
             }

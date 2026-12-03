@@ -2,7 +2,7 @@
 
 use crate::{
     api,
-    util::{ago, copy_to_clipboard, now_signal, origin},
+    util::{CopyButton, ago, now_signal, origin},
 };
 use leptos::{prelude::*, task::spawn_local};
 use nomd_common::api::{CreatedToken, MoveLinks, UpdateMe};
@@ -94,7 +94,7 @@ pub fn Settings() -> impl IntoView {
             <p>"On each machine where you run coding agents:"</p>
             <div class="resume">
                 <code>{login_cmd}</code>
-                <button class="small" on:click=move |_| copy_to_clipboard(&login_cmd2)>"Copy"</button>
+                <CopyButton text=login_cmd2 />
             </div>
             <p class="muted small">
                 "Then hook up your agents, e.g. for Claude Code add the hooks from "
@@ -171,7 +171,7 @@ pub fn Settings() -> impl IntoView {
                         <p>"Token for " <strong>{t.machine.name.clone()}</strong> ". Copy it now, it is not shown again:"</p>
                         <div class="resume">
                             <code>{t.secret.clone()}</code>
-                            <button class="small" on:click=move |_| copy_to_clipboard(&secret)>"Copy"</button>
+                            <CopyButton text=secret />
                         </div>
                         <p class="muted small">"Put it into the machine's client config (" <code>"token = \"…\""</code> ")."</p>
                     </div>

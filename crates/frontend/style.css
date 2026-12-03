@@ -1,7 +1,7 @@
 :root {
   --bg: #f6f5f2;
   --fg: #1d1d1f;
-  --muted: #6b6b70;
+  --muted: #4f4f55;
   --accent: #3b6fd8;
   --card: #ffffff;
   --border: #dcdad5;
@@ -14,7 +14,7 @@
   :root {
     --bg: #1b1b1d;
     --fg: #ececee;
-    --muted: #9a9aa0;
+    --muted: #b6b6bc;
     --accent: #6f9bff;
     --card: #26262a;
     --border: #3a3a40;
@@ -245,8 +245,9 @@ table.list tr:last-child td { border-bottom: none; }
 .notice { border: 1px solid var(--accent); border-radius: 8px; padding: .3rem 1rem; margin: 1rem 0; }
 .resume { display: flex; align-items: center; gap: .5rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .3rem .3rem .3rem .6rem; }
 .resume code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.copy.copied { color: #2e9d5b; border-color: currentColor; }
-button.copy.copy-failed { color: var(--error); border-color: currentColor; }
+/* readable on the button: white on green (copied) or red (failed) */
+button.copy.copied { background: #1f7a45; color: white; }
+button.copy.copy-failed { background: var(--error); color: white; }
 
 .pill.agent { background: #ece5ff; color: #5b3cc4; text-transform: none; }
 .pill.session-active { background: #dbe7ff; color: #1f4fbf; }
@@ -335,7 +336,7 @@ ul.todos li.todo-completed::before { content: "● "; color: #2fae5b; }
 .import-key { font-weight: 600; }
 .import-title { font-size: .9rem; }
 .import-title a { color: inherit; }
-.import-results li.on-desk { opacity: .6; }
+.import-results li.on-desk { opacity: .8; }
 .import-panel > button { align-self: flex-end; }
 /* "mark as seen": a small round tick; filled once seen */
 button.tick {
