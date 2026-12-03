@@ -39,6 +39,29 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let connect_kind = RwSignal::new(EdgeKind::DependsOn);
     let status = RwSignal::new(LiveStatus::Connecting);
     let show_inbox = RwSignal::new(false);
+    // the session inbox closes on a click outside it (or its toggle), and on Escape
+    let outside = window_event_listener(leptos::ev::pointerdown, move |ev| {
+        use wasm_bindgen::JsCast;
+        if !show_inbox.get_untracked() {
+            return;
+        }
+        let inside = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|el| el.closest(".inbox, [data-inbox-toggle]").ok().flatten().is_some());
+        if !inside {
+            show_inbox.set(false);
+        }
+    });
+    let escape = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && show_inbox.get_untracked() {
+            show_inbox.set(false);
+        }
+    });
+    on_cleanup(move || {
+        outside.remove();
+        escape.remove();
+    });
     let not_found = RwSignal::new(false);
     let auth = expect_context::<crate::Auth>();
 
@@ -158,6 +181,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                     </span>
                     <button
                         class="link"
+                        data-inbox-toggle
                         class:active=move || show_inbox.get()
                         title="Sessions not on this desk"
                         on:click=move |_| show_inbox.update(|v| *v = !*v)
