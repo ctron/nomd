@@ -180,20 +180,23 @@ pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow:
             .with_context(|| format!("hooks.{event} in the settings is not a list"))?;
         for group in groups.as_array().expect("valid template") {
             let matcher = group.get("matcher");
-            if event == "PreToolUse" && matcher.is_none() {
-                let old_matcher = match agent {
-                    Agent::Claude => "AskUserQuestion",
-                    Agent::Codex => "request_user_input",
+            if matches!(event.as_str(), "PreToolUse" | "PostToolUse") && matcher.is_none() {
+                let (question, plan) = match agent {
+                    Agent::Claude => ("AskUserQuestion", "TodoWrite"),
+                    Agent::Codex => ("request_user_input", "update_plan"),
                 };
                 existing.retain_mut(|g| {
-                    if g.get("matcher").and_then(Value::as_str) == Some(old_matcher)
-                        && let Some(hs) = g.get_mut("hooks").and_then(Value::as_array_mut)
+                    if let Some(old_matcher) = g.get("matcher").and_then(Value::as_str)
+                        && (old_matcher == question || event == "PostToolUse" && old_matcher == plan)
                     {
-                        let before = hs.len();
-                        hs.retain(|h| !is_nomd_hook(h, agent));
-                        if hs.len() != before {
-                            added.push(format!("{event}({old_matcher})"));
-                            return !hs.is_empty();
+                        let replaced = format!("{event}({old_matcher})");
+                        if let Some(hs) = g.get_mut("hooks").and_then(Value::as_array_mut) {
+                            let before = hs.len();
+                            hs.retain(|h| !is_nomd_hook(h, agent));
+                            if hs.len() != before {
+                                added.push(replaced);
+                                return !hs.is_empty();
+                            }
                         }
                     }
                     true
@@ -329,11 +332,8 @@ mod tests {
     fn merge_into_empty() {
         let mut s = json!({});
         let added = merge_hooks(&mut s, Agent::Claude, "nomd hook claude").unwrap();
-        assert_eq!(added.len(), 8);
-        assert_eq!(
-            s["hooks"]["PostToolUse"][0]["matcher"],
-            json!("TodoWrite")
-        );
+        assert_eq!(added.len(), 7);
+        assert!(s["hooks"]["PostToolUse"][0].get("matcher").is_none());
         assert_eq!(
             s["hooks"]["Stop"][0]["hooks"][0]["command"],
             json!("nomd hook claude")
@@ -349,7 +349,7 @@ mod tests {
             }
         });
         let added = merge_hooks(&mut s, Agent::Claude, "/opt/nomd --config /x.toml hook claude").unwrap();
-        assert_eq!(added.len(), 8);
+        assert_eq!(added.len(), 7);
         assert_eq!(s["model"], json!("opus"));
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
@@ -368,9 +368,10 @@ mod tests {
             {"matcher": "TodoWrite", "hooks": [{"type": "command", "command": "nomd hook claude"}]}
         ]}});
         let added = merge_hooks(&mut old, Agent::Claude, "nomd hook claude").unwrap();
-        assert!(added.contains(&"PostToolUse(AskUserQuestion)".to_string()));
-        assert!(!added.contains(&"PostToolUse(TodoWrite)".to_string()));
-        assert_eq!(old["hooks"]["PostToolUse"].as_array().unwrap().len(), 2);
+        assert!(added.contains(&"PostToolUse".to_string()));
+        let post = old["hooks"]["PostToolUse"].as_array().unwrap();
+        assert_eq!(post.len(), 1);
+        assert!(post[0].get("matcher").is_none());
     }
 
     #[test]
@@ -386,9 +387,9 @@ mod tests {
             {"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook codex"}]}
         ]}});
         let added = merge_hooks(&mut s, Agent::Codex, "nomd hook codex").unwrap();
-        assert_eq!(added.len(), 9);
+        assert_eq!(added.len(), 8);
         assert_eq!(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"], json!("rtk hook codex"));
-        assert_eq!(s["hooks"]["PostToolUse"][0]["matcher"], json!("update_plan"));
+        assert!(s["hooks"]["PostToolUse"][0].get("matcher").is_none());
         assert_eq!(s["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], json!(3));
         assert!(merge_hooks(&mut s, Agent::Codex, "nomd hook codex").unwrap().is_empty());
         // Claude hooks are a separate set

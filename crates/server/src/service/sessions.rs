@@ -4,7 +4,7 @@ use super::{Ctx, machines};
 use crate::error::ApiError;
 use chrono::Utc;
 use nomd_common::api::{
-    Change, NodeKind, Session, SessionReport, SessionState, Todo, UpdateSession,
+    APPROVAL_NEEDED, Change, NodeKind, Session, SessionReport, SessionState, Todo, UpdateSession,
 };
 use nomd_entity::{agent_session, machine, node, session_event, session_todo};
 use sea_orm::{
@@ -13,7 +13,7 @@ use sea_orm::{
     sea_query::{Expr, ExprTrait},
 };
 use nomd_common::text::{MAX_ACTIVITY, MAX_MESSAGE, MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
-use std::collections::HashMap;
+use std::{cmp::min, collections::HashMap};
 
 const MAX_TODOS: usize = 200;
 const MAX_EVENTS: u64 = 200;
@@ -130,7 +130,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
     let start_token = r.start_token.take();
     let prompt_hash = r.prompt_hash.take();
     let now = Utc::now();
-    let at = std::cmp::min(r.at.unwrap_or(now), now);
+    let at = min(r.at.unwrap_or(now), now);
     let prompt = clip_opt(r.prompt, MAX_PROMPT);
     let txn = ctx.db.begin().await?;
 
@@ -143,6 +143,20 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
 
     // a report delivered late (from the offline queue) must not override newer state
     let newer = existing.as_ref().is_none_or(|s| at >= s.last_activity_at);
+
+    if r.event.as_deref() == Some("tool_finished") && let Some(s) = &existing {
+        if s.user_id != ctx.user_id {
+            return Err(ApiError::NotFound);
+        }
+        // shortcut: the hooks lack a shared approval ID, correlate completions when one is available
+        if newer && s.state == SessionState::Waiting.as_str() && s.activity.as_deref() == Some(APPROVAL_NEEDED) {
+            r.state = Some(SessionState::Active);
+        } else {
+            let id = s.id;
+            txn.rollback().await?;
+            return get(ctx, id).await;
+        }
+    }
 
     let mut am = match &existing {
         Some(s) => {
@@ -169,7 +183,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
     let current_title = existing.as_ref().and_then(|s| s.title.clone());
     // recaps carry their own time: keep the newest, whatever order they arrive in
     if let Some(recap) = clip_opt(r.recap, MAX_RECAP) {
-        let recap_at = std::cmp::min(r.recap_at.unwrap_or(at), now);
+        let recap_at = min(r.recap_at.unwrap_or(at), now);
         let current = existing.as_ref().and_then(|s| s.recap_at);
         if current.is_none_or(|c| recap_at > c) {
             am.recap = Set(Some(recap));
@@ -215,9 +229,12 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
         if prompt.is_some() {
             am.last_prompt = Set(prompt.clone());
         }
-        if let Some(m) = clip_opt(r.last_message, MAX_MESSAGE) {
+        let message_at = min(r.last_message_at.unwrap_or(at), at);
+        if let Some(m) = clip_opt(r.last_message, MAX_MESSAGE)
+            && existing.as_ref().and_then(|s| s.last_message_at).is_none_or(|t| message_at >= t)
+        {
             am.last_message = Set(Some(m));
-            am.last_message_at = Set(Some(at));
+            am.last_message_at = Set(Some(message_at));
         }
         am.last_activity_at = Set(at);
     }
@@ -247,7 +264,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
         }
     }
 
-    if let Some(kind) = r.event {
+    if let Some(kind) = r.event.filter(|kind| kind != "tool_finished") {
         session_event::ActiveModel {
             session_id: Set(s.id),
             ts: Set(at),

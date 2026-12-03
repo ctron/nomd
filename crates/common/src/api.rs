@@ -607,6 +607,8 @@ string_enum!(SessionState {
     Archived = "archived",
 } default Active);
 
+pub const APPROVAL_NEEDED: &str = "Approval needed";
+
 impl SessionState {
     /// For people: waiting means the agent needs the user (a question, a
     /// permission), idle that its turn is finished. `Display` stays the wire
@@ -660,7 +662,7 @@ pub struct Session {
     pub recap: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap_at: Option<DateTime<Utc>>,
-    /// The agent's last message when it stopped (end of its turn)
+    /// The agent's latest message
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -740,9 +742,11 @@ pub struct SessionReport {
     /// When the recap was written (default: the time of the report)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap_at: Option<DateTime<Utc>>,
-    /// The agent's last message (sent when it stops); dated by `at`
+    /// The agent's latest message, dated by `last_message_at` or `at`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_cmd: Option<String>,
     /// Name of the reported event, for the activity log (e.g. `prompt`, `stop`)

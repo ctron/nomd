@@ -1,7 +1,7 @@
 //! Mapping the hook payloads of coding agents to session reports.
 
 use chrono::{DateTime, Utc};
-use nomd_common::api::{SessionReport, SessionState, Todo, TodoStatus};
+use nomd_common::api::{APPROVAL_NEEDED, SessionReport, SessionState, Todo, TodoStatus};
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -109,16 +109,13 @@ impl AgentAdapter for ClaudeCode {
             }
             "PreToolUse" => tool_activity(&mut r, v)?,
             "PostToolUse" => {
-                let todos = v.get("tool_input").and_then(|i| i.get("todos")).and_then(parse_todos)?;
-                r.state = Some(SessionState::Active);
-                r.todos = Some(todos);
-                r.event = Some("todos".into());
+                tool_finished(&mut r, v.get("tool_input").and_then(|i| i.get("todos")));
             }
             "Notification" => match str_field(v, "notification_type").as_deref() {
                 Some("permission_prompt") => {
                     r.state = Some(SessionState::Waiting);
                     r.event = Some("permission".into());
-                    r.activity = Some("Approval needed".into());
+                    r.activity = Some(APPROVAL_NEEDED.into());
                 }
                 Some("elicitation_dialog" | "elicitation_url_dialog") => {
                     r.state = Some(SessionState::Waiting);
@@ -208,16 +205,12 @@ impl AgentAdapter for Codex {
             "PreToolUse" => tool_activity(&mut r, v)?,
             "PostToolUse" => {
                 // the plan: {"explanation": .., "plan": [{"step": .., "status": ..}]}
-                let input = v.get("tool_input")?;
-                let todos = parse_todos(input.get("plan").or_else(|| input.get("todos"))?)?;
-                r.state = Some(SessionState::Active);
-                r.todos = Some(todos);
-                r.event = Some("todos".into());
+                tool_finished(&mut r, v.get("tool_input").and_then(|i| i.get("plan").or_else(|| i.get("todos"))));
             }
             "PermissionRequest" => {
                 r.state = Some(SessionState::Waiting);
                 r.event = Some("permission".into());
-                r.activity = Some("Approval needed".into());
+                r.activity = Some(APPROVAL_NEEDED.into());
             }
             "Stop" => stopped(&mut r, v, opts),
             "Interrupt" => {
@@ -261,6 +254,16 @@ fn tool_activity(r: &mut SessionReport, v: &Value) -> Option<()> {
     Some(())
 }
 
+fn tool_finished(r: &mut SessionReport, todos: Option<&Value>) {
+    if let Some(todos) = todos.and_then(parse_todos) {
+        r.state = Some(SessionState::Active);
+        r.todos = Some(todos);
+        r.event = Some("todos".into());
+    } else {
+        r.event = Some("tool_finished".into());
+    }
+}
+
 fn asking(r: &mut SessionReport, v: &Value, opts: &HookOptions) {
     r.state = Some(SessionState::Waiting);
     r.event = Some("question".into());
@@ -295,16 +298,46 @@ fn ends_with_question(message: &str) -> bool {
         .ends_with(['?', '？'])
 }
 
-/// How much of the end of a transcript is searched for the latest recap.
+/// How much of the end of a transcript is searched for messages and recaps.
 const TRANSCRIPT_TAIL: u64 = 2 * 1024 * 1024;
 
-/// The latest `away_summary` in the tail of a Claude Code transcript.
-pub fn claude_recap(path: &Path) -> Option<(String, DateTime<Utc>)> {
+fn transcript_tail(path: &Path) -> Option<Vec<u8>> {
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     f.seek(SeekFrom::Start(len.saturating_sub(TRANSCRIPT_TAIL))).ok()?;
     let mut buf = Vec::new();
     f.take(TRANSCRIPT_TAIL).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// The latest user-visible assistant message from a native hook's transcript.
+pub fn last_assistant_message(agent: &str, payload: &Value) -> Option<(String, DateTime<Utc>)> {
+    let buf = transcript_tail(Path::new(payload.get("transcript_path")?.as_str()?))?;
+    transcript_message(agent, &String::from_utf8_lossy(&buf))
+}
+
+fn transcript_message(agent: &str, text: &str) -> Option<(String, DateTime<Utc>)> {
+    text.lines().rev().filter(|line| line.contains("\"assistant\"")).find_map(|line| {
+        let entry: Value = serde_json::from_str(line).ok()?;
+        let (message, text_type) = match (agent, entry.get("type")?.as_str()?) {
+            ("claude", "assistant") if entry.get("isSidechain") != Some(&Value::Bool(true)) => (entry.get("message")?, "text"),
+            ("codex", "response_item") if entry.pointer("/payload/type")?.as_str()? == "message" => (entry.get("payload")?, "output_text"),
+            _ => return None,
+        };
+        if message.get("role")?.as_str()? != "assistant" {
+            return None;
+        }
+        let text = message.get("content")?.as_array()?.iter().filter_map(|block| {
+            if block.get("type")?.as_str()? == text_type { block.get("text")?.as_str() } else { None }
+        }).filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join("\n");
+        let at = entry.get("timestamp")?.as_str()?.parse().ok()?;
+        (!text.is_empty()).then_some((text, at))
+    })
+}
+
+/// The latest `away_summary` in the tail of a Claude Code transcript.
+pub fn claude_recap(path: &Path) -> Option<(String, DateTime<Utc>)> {
+    let buf = transcript_tail(path)?;
     let text = String::from_utf8_lossy(&buf);
     text.lines().rev().filter(|l| l.contains("away_summary")).find_map(|line| {
         let e: Value = serde_json::from_str(line).ok()?;
@@ -326,6 +359,24 @@ mod tests {
 
     fn parse(v: Value) -> Option<SessionReport> {
         ClaudeCode.parse(&v, &OPTS)
+    }
+
+    #[test]
+    fn transcript_reports_only_visible_assistant_text() {
+        let at = "2026-01-01T00:00:00Z";
+        let codex = [
+            json!({"timestamp":at,"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Checking the tests."}]}}),
+            json!({"timestamp":at,"type":"response_item","payload":{"type":"reasoning","role":"assistant","content":[{"type":"output_text","text":"private"}]}}),
+            json!({"timestamp":at,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"user text"}]}}),
+        ];
+        let claude = [
+            json!({"timestamp":at,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Checking the tests."},{"type":"thinking","text":"private"}]}}),
+            json!({"timestamp":at,"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"sidechain"}]}}),
+        ];
+        for (agent, lines) in [("codex", codex.as_slice()), ("claude", claude.as_slice())] {
+            let transcript = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
+            assert_eq!(transcript_message(agent, &transcript), Some(("Checking the tests.".into(), at.parse().unwrap())));
+        }
     }
 
     #[test]
@@ -362,8 +413,9 @@ mod tests {
         assert_eq!(todos.len(), 3);
         assert_eq!(todos[1], Todo { content: "b".into(), status: TodoStatus::InProgress });
 
-        // ordinary tool completions are ignored; the tool start reports its action
-        assert!(parse(with(json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}))).is_none());
+        // A normal completion lets the server clear a pending approval.
+        let r = parse(with(json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}))).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (None, Some("tool_finished")));
         let r = parse(with(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}))).unwrap();
         assert_eq!((r.state, r.activity.as_deref()), (Some(SessionState::Active), Some("Running a command")));
 
@@ -443,7 +495,8 @@ mod tests {
         }))).unwrap();
         let todos = r.todos.unwrap();
         assert_eq!(todos[1], Todo { content: "Write adapter".into(), status: TodoStatus::InProgress });
-        assert!(p(with("PostToolUse", json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}))).is_none());
+        let r = p(with("PostToolUse", json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}))).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (None, Some("tool_finished")));
 
         assert_eq!(p(with("PermissionRequest", json!({"tool_name": "Bash", "tool_input": {}}))).unwrap().state, Some(SessionState::Waiting));
         let r = p(with("Stop", json!({"stop_hook_active": false, "last_assistant_message": "done"}))).unwrap();

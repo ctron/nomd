@@ -10,8 +10,7 @@
       {"hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]}
     ],
     "PostToolUse": [
-      {"matcher": "update_plan", "hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]},
-      {"matcher": "request_user_input", "hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]}
     ],
     "PermissionRequest": [
       {"hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]}

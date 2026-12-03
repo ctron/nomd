@@ -52,8 +52,16 @@ async fn handle(
         let Some(mut r) = adapter.parse(payload, &opts) else {
             return Ok(());
         };
+        if opts.send_messages
+            && r.state == Some(nomd_common::api::SessionState::Active)
+            && let Some((message, at)) = hooks::last_assistant_message(adapter.agent(), payload)
+        {
+            r.last_message = Some(message);
+            r.last_message_at = Some(at);
+        }
         if client.config.send_recaps
             && r.event.is_some()
+            && r.event.as_deref() != Some("tool_finished")
             && let Some((recap, at)) = adapter.recap(payload)
         {
             r.recap = Some(recap);

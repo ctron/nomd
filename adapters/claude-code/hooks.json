@@ -10,8 +10,7 @@
       {"hooks": [{"type": "command", "command": "nomd hook claude", "timeout": 5}]}
     ],
     "PostToolUse": [
-      {"matcher": "TodoWrite", "hooks": [{"type": "command", "command": "nomd hook claude", "timeout": 5}]},
-      {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "nomd hook claude", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "nomd hook claude", "timeout": 5}]}
     ],
     "Notification": [
       {"hooks": [{"type": "command", "command": "nomd hook claude", "timeout": 5}]}

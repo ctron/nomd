@@ -48,7 +48,7 @@ Needs Codex CLI 0.124 or later (hooks).
 | `SessionStart` | session active |
 | `UserPromptSubmit` | active; the first prompt names the session |
 | `PreToolUse` | current tool, or a question from `request_user_input` |
-| `PostToolUse` (matcher `update_plan`) | todo list (plan steps) |
+| `PostToolUse` | plan steps, answered questions, and completed approvals |
 | `PermissionRequest` | waiting (for your approval) |
 | `Stop`, `Interrupt` | idle |
 | `SessionEnd` | ended |
@@ -62,8 +62,8 @@ Needs Codex CLI 0.124 or later (hooks).
 - `nomd hook codex` never fails or blocks Codex: it exits 0, gives up after the
   `timeout` of the client config, and queues reports while the server is
   unreachable. For `Stop` it answers `{}` on stdout, as Codex expects JSON there.
-- Codex has no recap like Claude Code's. Instead, the desk shows Codex's last
-  message, sent by the `Stop` hook (`last_assistant_message`); set
-  `send_messages = false` to keep messages on the machine. The agent can also
+- During work, the desk shows the latest assistant text available in the
+  transcript when a hook runs. `Stop` reports the final message. Set
+  `send_messages = false` to keep messages on the machine. The agent can
   leave a handoff note with the MCP tool `set_session_summary`.
 - Subagent hooks carry the parent's session id and are not reported.

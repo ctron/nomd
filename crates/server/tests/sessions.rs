@@ -87,6 +87,20 @@ async fn machine_login_and_reports() {
     let waiting: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(waiting.activity.as_deref(), Some("Which suite?"));
 
+    let finished = || test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "event": "tool_finished"}))
+        .to_request();
+    let waiting: Session = test::call_and_read_body_json(&app, finished()).await;
+    assert_eq!(waiting.state, SessionState::Waiting);
+    assert_eq!(waiting.activity.as_deref(), Some("Which suite?"));
+
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "waiting", "activity": APPROVAL_NEEDED}))
+        .to_request();
+    let _: Session = test::call_and_read_body_json(&app, req).await;
+    let active: Session = test::call_and_read_body_json(&app, finished()).await;
+    assert_eq!((active.state, active.activity), (SessionState::Active, None));
+
     // the last message: kept until the next one, a late one does not replace it;
     // without a recap it is what the session shows once the agent stopped
     let msg = |text: &str, at| {
@@ -106,6 +120,17 @@ async fn machine_login_and_reports() {
     let m: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(m.last_message.as_deref(), Some("Done: the schema."), "kept while working");
     assert_eq!(m.last_state(), None, "but not shown while the agent works");
+
+    let active = |text, written_at| {
+        test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "state": "active", "last_message": text, "last_message_at": written_at}))
+            .to_request()
+    };
+    let written_at = Utc::now();
+    let m: Session = test::call_and_read_body_json(&app, active("Checking the API.", written_at)).await;
+    assert_eq!(m.last_message_at, Some(written_at));
+    let m: Session = test::call_and_read_body_json(&app, active("An old transcript entry", late)).await;
+    assert_eq!(m.last_message.as_deref(), Some("Checking the API."));
 
     // recaps: the newest one wins, a repeated or older one changes nothing
     let t1 = Utc::now() - Duration::minutes(5);

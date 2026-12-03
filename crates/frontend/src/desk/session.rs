@@ -374,16 +374,18 @@ fn waiting_text(s: &Session) -> Option<&str> {
     })
 }
 
-fn session_preview(s: &Session, done: bool) -> [Option<(&'static str, &str)>; 2] {
+fn session_preview(s: &Session) -> [Option<(&'static str, &str)>; 3] {
     match s.state {
-        SessionState::Waiting => [waiting_text(s).map(|text| ("Needs input", text)), None],
-        SessionState::Active if !done => [
+        SessionState::Waiting => [waiting_text(s).map(|text| ("Needs input", text)), None, None],
+        SessionState::Active => [
+            s.last_message.as_deref().map(|text| ("Last message", text)),
             s.last_prompt.as_deref().map(|text| ("Last prompt", text)),
             current_action(s).map(|text| ("Current action", text)),
         ],
         _ => [
             s.summary.as_deref().map(|text| ("Handoff", text))
                 .or_else(|| s.last_state().map(|l| (l.label, l.text))),
+            None,
             None,
         ],
     }
@@ -394,7 +396,6 @@ fn session_preview(s: &Session, done: bool) -> [Option<(&'static str, &str)>; 2]
 pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let now = now_signal();
     let session = Memo::new(move |_| node.with(|n| state.session_of(n)));
-    let done = Memo::new(move |_| node.with(|n| n.status == NodeStatus::Done));
     move || match session.get() {
         None => view! {
             <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
@@ -403,7 +404,7 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
         }
             .into_any(),
         Some(s) => {
-            let rows = session_preview(&s, done.get());
+            let rows = session_preview(&s);
             let has_preview = rows.iter().any(Option::is_some);
             let compact_preview = move || node.with(|n| {
                 n.h <= DEFAULT_NODE_H && (has_preview || !n.body.trim().is_empty())
@@ -413,7 +414,7 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
                 .flatten()
                 .map(|(label, text)| (label, clip(text, 500)))
                 .map(|(label, text)| view! {
-                    <div class="small session-preview-text" class:action=label == "Current action" class:prompt=label == "Last prompt">
+                    <div class="small session-preview-text" class:action=label == "Current action" class:prompt=label == "Last prompt" class:message=label == "Last message">
                         <span class="muted">{label}": "</span>{text}
                     </div>
                 })
@@ -472,28 +473,27 @@ fn card_preview_follows_the_session_state() {
         "id": 1, "machine_id": 1, "machine": "localhost", "agent": "codex", "external_id": "test",
         "state": "active", "started_at": at, "last_activity_at": at, "todos": [], "version": 1
     })).unwrap();
-    assert_eq!(session_preview(&s, false), [None, None]);
+    assert_eq!(session_preview(&s), [None, None, None]);
 
     s.last_prompt = Some("Check the tests".into());
     s.last_message = Some("Previous turn".into());
     s.activity = Some("Running a command".into());
-    assert_eq!(session_preview(&s, false), [
+    assert_eq!(session_preview(&s), [
+        Some(("Last message", "Previous turn")),
         Some(("Last prompt", "Check the tests")), Some(("Current action", "Running a command"))
     ]);
 
     s.state = SessionState::Waiting;
     s.activity = Some("Which suite?".into());
-    assert_eq!(session_preview(&s, false), [Some(("Needs input", "Which suite?")), None]);
+    assert_eq!(session_preview(&s), [Some(("Needs input", "Which suite?")), None, None]);
     s.activity = None;
-    assert_eq!(session_preview(&s, false), [None, None]);
+    assert_eq!(session_preview(&s), [None, None, None]);
 
     s.state = SessionState::Idle;
     s.recap = Some("The suite passed".into());
-    assert_eq!(session_preview(&s, false), [Some(("Last known state", "The suite passed")), None]);
+    assert_eq!(session_preview(&s), [Some(("Last known state", "The suite passed")), None, None]);
     s.summary = Some("Ready for review".into());
-    assert_eq!(session_preview(&s, false), [Some(("Handoff", "Ready for review")), None]);
-    s.state = SessionState::Active;
-    assert_eq!(session_preview(&s, true), [Some(("Handoff", "Ready for review")), None]);
+    assert_eq!(session_preview(&s), [Some(("Handoff", "Ready for review")), None, None]);
 }
 
 /// Session details in the inspector.
@@ -518,16 +518,18 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             let cmd = s.resume_cmd.clone();
             let at = s.last_activity_at;
             let latest = match s.state {
-                SessionState::Active => current_action(&s).map(|text| ("Current action", text.to_string(), None)),
+                SessionState::Active => s.last_message.as_deref().map(|text| ("Last message", text.to_string(), s.last_message_at)),
                 SessionState::Waiting => waiting_text(&s).map(|text| ("Needs input", text.to_string(), None)),
                 _ => s.last_state().map(|l| (l.label, l.text.to_string(), l.at)),
             };
+            let action = (s.state == SessionState::Active).then(|| current_action(&s).map(str::to_string)).flatten();
             view! {
                     <div class="row wrap">
                         <span class="pill agent">{s.agent.clone()}</span>
                         <span class=state_class(s.state)>{s.state.label()}</span>
                         <span class="muted small">{move || format!("active {}", ago(at, now.get()))}</span>
                     </div>
+                    {action.map(|text| view! { <p class="small"><span class="muted">"Current action: "</span>{text}</p> })}
                     {latest.map(|(label, text, rat)| {
                         view! {
                             <div class="recap" class:message=label != "Last known state">

@@ -41,10 +41,8 @@ nomd: run `nomd agent init` again to add the newer ones.
   and sent with the next hook call.
 - Prompts are sent truncated (500 characters) to name the session. Set
   `send_prompts = false` in the client config to keep them on the machine.
-- The todo list comes from Claude's `TodoWrite` tool calls (`PostToolUse`
-  with matcher `TodoWrite`). If your Claude Code version uses a different todo
-  tool, add its name to the matcher; any tool input with a `todos` array
-  (`content` + `status`) is understood.
+- `PostToolUse` updates the todo list for tools with a `todos` array
+  (`content` + `status`) and clears a pending approval when the tool returns.
 - `PreToolUse` reports the tool in use without its arguments. The text of
   `AskUserQuestion` follows `send_messages`. Rerun `nomd agent init claude`
   to update an existing hook installation.
@@ -53,9 +51,9 @@ nomd: run `nomd agent init` again to add the newer ones.
   the newest one from the end of the transcript, so it reaches nomd with the
   next event (a notification, your next prompt, or the end of the session).
   Set `send_recaps = false` to keep recaps on the machine.
-- Until there is a recap, the desk shows Claude's last message, sent by the
-  `Stop` hook (`last_assistant_message`). Set `send_messages = false` to keep
-  messages on the machine.
+- During work, the desk shows the latest assistant text available in the
+  transcript when a hook runs. `Stop` reports the final message. Set
+  `send_messages = false` to keep messages on the machine.
 - Resume a session from any machine: `nomd resume <id>` runs it in place when
   it is on this machine, and prints the `ssh` command otherwise.
 

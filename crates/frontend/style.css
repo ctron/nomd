@@ -268,7 +268,8 @@ button.copy.copy-failed { background: var(--error); color: white; }
 }
 .session-preview-text.prompt { white-space: normal; }
 .node-head.compact ~ .session-preview .session-preview-text { -webkit-line-clamp: 2; }
-.node-head.compact ~ .session-preview .session-preview-text.action { -webkit-line-clamp: 1; }
+.session-preview-text.action { -webkit-line-clamp: 1; }
+.node-head.compact ~ .session-preview:has(.message):has(.prompt):has(.action) .session-preview-text { -webkit-line-clamp: 1; }
 .progress { height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
 .progress .bar { height: 100%; background: #2fae5b; }
 

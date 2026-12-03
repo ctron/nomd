@@ -75,8 +75,10 @@ pub async fn flush(client: &Client) -> anyhow::Result<usize> {
 /// Deliver a report now, or queue it. Never fails because of the server.
 pub async fn deliver(client: &Client, mut report: SessionReport) -> anyhow::Result<()> {
     report.at.get_or_insert_with(chrono::Utc::now);
-    // older reports first, so the server sees them in order
-    if flush(client).await.is_err() {
+    // Let answers clear the waiting state even if the offline queue is long.
+    // The server timestamps state updates, so older reports cannot restore it.
+    let urgent = matches!(report.event.as_deref(), Some("answered" | "prompt" | "tool_finished"));
+    if !urgent && flush(client).await.is_err() {
         store(client, &report)?;
         return Ok(());
     }
