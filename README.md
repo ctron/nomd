@@ -102,6 +102,12 @@ inbox). A running session can also be dragged from the Sessions inbox onto a
 card. How each agent is started is `start_cmd` in the client config
 (`{prompt}`, and `{session_id}` for agents that accept a preset session id).
 
+nomd knows the started session by the session id it preset (Claude Code), by a
+token in the environment (`NOMD_START`, passed on by `nomd hook`), or by its first
+prompt: within ten minutes, from the same machine and agent. Codex needs the
+last one, as it runs its hooks in a shared background process that doesn't see
+the environment of the `codex` you started.
+
 ```sh
 nomd sessions        # list sessions
 nomd resume 12       # resume session 12 here, or print the ssh command for its machine

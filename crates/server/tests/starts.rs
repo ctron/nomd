@@ -148,3 +148,50 @@ async fn starting_a_session_for_a_card() {
     let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", later.id), json!({}));
     assert_eq!((n.session_id, n.kind), (None, NodeKind::Feature));
 }
+
+/// Codex runs its hooks in a shared daemon that doesn't see the start's
+/// environment: the session is recognized by its first prompt.
+#[actix_web::test]
+async fn matched_by_the_first_prompt() {
+    use nomd_entity::card_start;
+    use nomd_server::sea_orm::{EntityTrait, QueryFilter, ColumnTrait, ActiveModelTrait, IntoActiveModel, Set};
+    let (db, ta, _tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+    let laptop = machine!(app, "alice", "correct horse", "laptop");
+    let other = machine!(app, "alice", "correct horse", "server");
+
+    let work: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let nodes = format!("/api/desks/{}/nodes", work.id);
+    let card: Node = json_of!(app, post, &ta, nodes, json!({"title": "Show ongoing work", "body": "the last prompt"}));
+    let t: StartTicket = json_of!(app, post, &laptop, format!("/api/nodes/{}/start", card.id), json!({"agent": "codex"}));
+    let hash = nomd_common::start::prompt_hash(&t.prompt);
+    let report = |ext: &str, hash: &str| json!({"agent": "codex", "external_id": ext, "event": "prompt", "prompt_hash": hash});
+
+    // the session starts without the token; another machine, another prompt: nothing
+    let _: Session = json_of!(app, post, &laptop, "/api/sessions/report", json!({"agent": "codex", "external_id": "s-1", "event": "start:startup"}));
+    let _: Session = json_of!(app, post, &other, "/api/sessions/report", report("s-x", &hash));
+    let _: Session = json_of!(app, post, &laptop, "/api/sessions/report", report("s-1", &nomd_common::start::prompt_hash("hello")));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", card.id), json!({}));
+    assert_eq!(n.session_id, None);
+    // its first prompt (whitespace as the terminal left it) takes the card
+    let typed = t.prompt.replace('\n', "\r\n");
+    let s: Session = json_of!(app, post, &laptop, "/api/sessions/report", report("s-1", &nomd_common::start::prompt_hash(&typed)));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", card.id), json!({}));
+    assert_eq!(n.session_id, Some(s.id));
+    // used up: the same prompt in another session doesn't move the card
+    let _: Session = json_of!(app, post, &laptop, "/api/sessions/report", report("s-2", &hash));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", card.id), json!({}));
+    assert_eq!(n.session_id, Some(s.id));
+
+    // too late: a start is recognized by its prompt only for a while
+    let late: Node = json_of!(app, post, &ta, nodes, json!({"title": "Later"}));
+    let t: StartTicket = json_of!(app, post, &laptop, format!("/api/nodes/{}/start", late.id), json!({"agent": "codex"}));
+    let start = card_start::Entity::find().filter(card_start::Column::NodeId.eq(late.id)).one(&db).await.unwrap().unwrap();
+    let mut am = start.into_active_model();
+    am.created_at = Set(chrono::Utc::now() - chrono::Duration::minutes(11));
+    am.update(&db).await.unwrap();
+    let _: Session = json_of!(app, post, &laptop, "/api/sessions/report", report("s-3", &nomd_common::start::prompt_hash(&t.prompt)));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", late.id), json!({}));
+    assert_eq!(n.session_id, None);
+}

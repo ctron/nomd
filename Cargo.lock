@@ -2443,8 +2443,10 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "directories",
+ "hex",
  "humantime-serde",
  "serde",
+ "sha2 0.10.9",
  "thiserror",
  "toml",
 ]

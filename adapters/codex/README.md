@@ -10,6 +10,11 @@ question asked with the agent's question tool, or a turn that ends with a
 question; a finished turn without one is *idle*. Hooks installed by an older
 nomd: run `nomd agent init` again to add the newer ones.
 
+`nomd start <card> --agent codex` ties the new session to its card by the first
+prompt (only a hash of it is sent, also with `send_prompts = false`): Codex runs
+hooks in its shared app-server daemon, which doesn't see the environment of the
+`codex` process, so the `NOMD_START` token can't reach them.
+
 Needs Codex CLI 0.124 or later (hooks).
 
 ## Setup

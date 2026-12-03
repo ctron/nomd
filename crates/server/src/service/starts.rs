@@ -1,5 +1,6 @@
 //! Starting an agent session for a card (`nomd start`): the session that
-//! reports with the preset session id or the start token takes the card.
+//! reports with the preset session id, the start token, or (from the same
+//! machine, soon after) the start's first prompt takes the card.
 
 use super::{Ctx, desks, nodes, sessions};
 use crate::error::ApiError;
@@ -14,6 +15,9 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter
 
 /// How long a start waits for its session before another one is allowed.
 const PENDING: i64 = 120;
+/// How long a start can be recognized by its first prompt (the agent submits
+/// it right away, but may ask to log in or trust a folder first).
+const BY_PROMPT: i64 = 600;
 
 fn ago(secs: i64) -> String {
     if secs < 60 {
@@ -66,6 +70,7 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
         }
     }
 
+    let prompt = prompt(ctx, &card).await?;
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
@@ -79,6 +84,7 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
         agent: Set(new.agent.as_str().into()),
         external_id: Set(new.session_id),
         token: Set(token.clone()),
+        prompt_hash: Set(Some(start::prompt_hash(&prompt))),
         force: Set(new.force),
         created_at: Set(now),
         ..Default::default()
@@ -98,7 +104,6 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
         ctx.publish(Change::Node(nodes::to_api(card.clone())?));
     }
 
-    let prompt = prompt(ctx, &card).await?;
     Ok(StartTicket { token, prompt })
 }
 
@@ -137,15 +142,23 @@ pub async fn claim(
     machine_id: i64,
     s: &agent_session::Model,
     token: Option<&str>,
+    prompt_hash: Option<&str>,
 ) -> Result<(), ApiError> {
-    let mut by = Condition::any().add(
+    let same_agent = || {
         Condition::all()
             .add(card_start::Column::MachineId.eq(machine_id))
             .add(card_start::Column::Agent.eq(&s.agent))
-            .add(card_start::Column::ExternalId.eq(&s.external_id)),
-    );
+    };
+    let mut by = Condition::any().add(same_agent().add(card_start::Column::ExternalId.eq(&s.external_id)));
     if let Some(t) = token {
         by = by.add(card_start::Column::Token.eq(t));
+    }
+    if let Some(h) = prompt_hash {
+        by = by.add(
+            same_agent()
+                .add(card_start::Column::PromptHash.eq(h))
+                .add(card_start::Column::CreatedAt.gt(Utc::now() - Duration::seconds(BY_PROMPT))),
+        );
     }
     let Some(start) = card_start::Entity::find().filter(by).one(ctx.db).await? else {
         return Ok(());

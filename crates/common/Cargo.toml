@@ -16,3 +16,5 @@ toml = { workspace = true, optional = true }
 humantime-serde = { workspace = true, optional = true }
 directories = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
+sha2 = { workspace = true }
+hex = { workspace = true }

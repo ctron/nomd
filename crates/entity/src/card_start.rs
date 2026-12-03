@@ -12,6 +12,8 @@ pub struct Model {
     /// The session id preset for the agent, if it takes one
     pub external_id: Option<String>,
     pub token: String,
+    /// `nomd_common::start::prompt_hash` of the first prompt
+    pub prompt_hash: Option<String>,
     pub force: bool,
     pub created_at: ChronoDateTimeUtc,
 }

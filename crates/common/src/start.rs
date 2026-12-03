@@ -3,6 +3,15 @@
 use crate::api::{Node, Ref};
 use crate::text::{MAX_PROMPT, clip};
 
+/// Identifies the first prompt of a started session: agents whose hooks
+/// don't see the start's environment (Codex runs them in a shared daemon) are
+/// matched by it. Whitespace is normalized (quoting, line endings).
+pub fn prompt_hash(prompt: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let normalized = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    hex::encode(Sha256::digest(normalized.as_bytes()))
+}
+
 /// A card the started card depends on.
 pub struct Dependency<'a> {
     pub node: &'a Node,
@@ -50,6 +59,15 @@ pub fn prompt(card: &Node, desk: &str, refs: &[Ref], deps: &[Dependency<'_>]) ->
 mod tests {
     use super::*;
     use crate::api::{NodeKind, NodeStatus, RefKind};
+
+    #[test]
+    fn prompt_hashes() {
+        let h = prompt_hash("Work on this:\n\n  Fix it's bug\n");
+        assert_eq!(h.len(), 64);
+        assert_eq!(h, prompt_hash("Work on this: Fix it's bug"));
+        assert_eq!(h, prompt_hash("Work on this:\r\n\r\nFix it's bug"));
+        assert_ne!(h, prompt_hash("Work on this: Fix its bug"));
+    }
 
     fn node(id: i64, title: &str, status: NodeStatus) -> Node {
         Node {

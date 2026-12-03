@@ -12,6 +12,7 @@ mod m0009_hidden;
 mod m0010_moved_links;
 mod m0011_card_starts;
 mod m0012_integrations;
+mod m0013_start_prompt_hash;
 mod m0013_pinned_desks;
 mod m0014_session_activity;
 
@@ -33,6 +34,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0010_moved_links::Migration),
             Box::new(m0011_card_starts::Migration),
             Box::new(m0012_integrations::Migration),
+            Box::new(m0013_start_prompt_hash::Migration),
             Box::new(m0013_pinned_desks::Migration),
             Box::new(m0014_session_activity::Migration),
         ]

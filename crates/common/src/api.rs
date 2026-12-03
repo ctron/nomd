@@ -754,6 +754,11 @@ pub struct SessionReport {
     /// From `nomd start` (env `NOMD_START`): ties the session to its card
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_token: Option<String>,
+    /// [`crate::start::prompt_hash`] of a submitted prompt (sent even when the
+    /// prompt itself is not): the first prompt of a started session ties it to
+    /// its card when the token can't reach the hook
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_hash: Option<String>,
 }
 
 impl SessionReport {

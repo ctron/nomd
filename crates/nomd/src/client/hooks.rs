@@ -92,8 +92,11 @@ impl AgentAdapter for ClaudeCode {
             "UserPromptSubmit" => {
                 r.state = Some(SessionState::Active);
                 r.event = Some("prompt".into());
+                let prompt = str_field(v, "prompt");
+                // recognizes the first prompt of `nomd start`, even when prompts aren't sent
+                r.prompt_hash = prompt.as_deref().map(nomd_common::start::prompt_hash);
                 if opts.send_prompts {
-                    r.prompt = str_field(v, "prompt");
+                    r.prompt = prompt;
                 }
             }
             // the agent asks the user with its question tool; answered when it returns
@@ -187,8 +190,11 @@ impl AgentAdapter for Codex {
             "UserPromptSubmit" => {
                 r.state = Some(SessionState::Active);
                 r.event = Some("prompt".into());
+                let prompt = str_field(v, "prompt");
+                // recognizes the first prompt of `nomd start`, even when prompts aren't sent
+                r.prompt_hash = prompt.as_deref().map(nomd_common::start::prompt_hash);
                 if opts.send_prompts {
-                    r.prompt = str_field(v, "prompt");
+                    r.prompt = prompt;
                 }
             }
             // the agent asks the user (request_user_input); answered when it returns
@@ -340,6 +346,8 @@ mod tests {
             .parse(&with(json!({"hook_event_name": "UserPromptSubmit", "prompt": "secret"})), &HookOptions { send_prompts: false, send_messages: true })
             .unwrap();
         assert_eq!(r.prompt, None);
+        // the hash is sent anyway: it recognizes the first prompt of `nomd start`
+        assert_eq!(r.prompt_hash, Some(nomd_common::start::prompt_hash("secret")));
 
         let r = parse(with(json!({
             "hook_event_name": "PostToolUse", "tool_name": "TodoWrite",
@@ -422,6 +430,7 @@ mod tests {
         let r = p(with("SessionStart", json!({"source": "startup"}))).unwrap();
         assert_eq!((r.agent.as_str(), r.state, r.event.as_deref()), ("codex", Some(SessionState::Active), Some("start:startup")));
         assert_eq!(p(with("UserPromptSubmit", json!({"prompt": "add codex"}))).unwrap().prompt.as_deref(), Some("add codex"));
+        assert_eq!(p(with("UserPromptSubmit", json!({"prompt": "add codex"}))).unwrap().prompt_hash, Some(nomd_common::start::prompt_hash("add codex")));
 
         let r = p(with("PostToolUse", json!({
             "tool_name": "update_plan", "tool_use_id": "c1",

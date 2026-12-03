@@ -128,6 +128,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
     }
 
     let start_token = r.start_token.take();
+    let prompt_hash = r.prompt_hash.take();
     let now = Utc::now();
     let at = std::cmp::min(r.at.unwrap_or(now), now);
     let prompt = clip_opt(r.prompt, MAX_PROMPT);
@@ -262,7 +263,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
     machines::touch(ctx.db, machine_id).await?;
 
     // a session started for a card (`nomd start`) takes the card
-    super::starts::claim(ctx, machine_id, &s, start_token.as_deref()).await?;
+    super::starts::claim(ctx, machine_id, &s, start_token.as_deref(), prompt_hash.as_deref()).await?;
 
     let session = get(ctx, s.id).await?;
     ctx.publish(Change::Session(Box::new(session.clone())));
