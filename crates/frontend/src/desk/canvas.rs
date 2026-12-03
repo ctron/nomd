@@ -28,11 +28,15 @@ impl Default for Viewport {
 #[derive(Clone, Copy, Debug)]
 enum Gesture {
     None,
-    Pan { sx: f64, sy: f64, px: f64, py: f64 },
+    /// `moved`: more than a click (a click on the canvas deselects)
+    Pan { sx: f64, sy: f64, px: f64, py: f64, moved: bool },
     Drag { id: i64, off_x: f64, off_y: f64, moved: bool },
     Connect { from: i64 },
     Resize { id: i64, sx: f64, sy: f64, w: f64, h: f64, moved: bool },
 }
+
+/// How far (px) the pointer may move for a press to still be a click
+const CLICK_SLOP: f64 = 4.0;
 
 /// Smallest card size when resizing (world units)
 const MIN_W: f64 = 120.0;
@@ -144,9 +148,9 @@ pub fn Canvas(
             }
             return;
         } else {
-            state.selection.set(Selection::None);
+            // deselecting waits for the release: dragging the desk keeps the selection
             let v = viewport.get_untracked();
-            Gesture::Pan { sx: ev.client_x() as f64, sy: ev.client_y() as f64, px: v.px, py: v.py }
+            Gesture::Pan { sx: ev.client_x() as f64, sy: ev.client_y() as f64, px: v.px, py: v.py, moved: false }
         };
 
         ev.prevent_default();
@@ -158,7 +162,14 @@ pub fn Canvas(
 
     let on_pointermove = move |ev: ev::PointerEvent| match gesture.get_value() {
         Gesture::None => {}
-        Gesture::Pan { sx, sy, px, py } => {
+        Gesture::Pan { sx, sy, px, py, moved } => {
+            let (dx, dy) = (ev.client_x() as f64 - sx, ev.client_y() as f64 - sy);
+            if !moved {
+                if dx.hypot(dy) < CLICK_SLOP {
+                    return;
+                }
+                gesture.set_value(Gesture::Pan { sx, sy, px, py, moved: true });
+            }
             viewport.update(|v| {
                 v.px = px + ev.client_x() as f64 - sx;
                 v.py = py + ev.client_y() as f64 - sy;
@@ -266,6 +277,7 @@ pub fn Canvas(
                     });
                 }
             }
+            Gesture::Pan { moved: false, .. } => state.selection.set(Selection::None),
             _ => {}
         }
     };
