@@ -257,6 +257,11 @@ button.copy.copy-failed { background: var(--error); color: white; }
 .pill.session-archived { background: none; color: var(--muted); border: 1px dashed var(--border); }
 .node.session { --node-color: #8b6cf0; }
 .node.session .node-head { align-items: center; }
+.node.session .node-title.ellipsis { display: block; }
+.node.session .node-head.compact { max-height: 1.2rem; overflow: hidden; }
+.node.session .node-preview:not(:empty) { min-height: 2em; }
+.session-activity-preview { flex-shrink: 0; }
+.session-activity { line-height: 1.25; }
 .progress { height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
 .progress .bar { height: 100%; background: #2fae5b; }
 

@@ -455,6 +455,15 @@ fn EdgeLine(state: DeskState, edge: nomd_common::api::Edge) -> impl IntoView {
 }
 
 #[component]
+pub(super) fn NodeNotes(node: RwSignal<Node>) -> impl IntoView {
+    view! {
+        <div class="node-preview">
+            {move || node.with(|n| n.body.trim().chars().take(2000).collect::<String>())}
+        </div>
+    }
+}
+
+#[component]
 fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
     let node = RwSignal::from(node);
     let id = node.with_untracked(|n| n.id);
@@ -473,9 +482,6 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
         })
     };
     let status = move || node.with(|n| n.status);
-    let preview = move || {
-        node.with(|n| n.body.trim().chars().take(2000).collect::<String>())
-    };
 
     view! {
         <div
@@ -534,7 +540,7 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
                             }}
                         </div>
                         <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
-                        <div class="node-preview">{preview}</div>
+                        <NodeNotes node />
                     }
                         .into_any()
                 }

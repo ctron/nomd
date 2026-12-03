@@ -1,7 +1,7 @@
 //! Coding-assistant sessions on the desk.
 
 use super::{
-    canvas::Viewport,
+    canvas::{NodeNotes, Viewport},
     state::{DeskState, Selection},
 };
 use crate::{
@@ -9,8 +9,9 @@ use crate::{
     util::{CopyButton, ago, now_signal},
 };
 use leptos::{prelude::*, task::spawn_local};
-use nomd_common::api::{
-    NewNode, Node, NodeKind, NodeStatus, Session, SessionState, TodoStatus, UpdateSession,
+use nomd_common::{
+    api::{DEFAULT_NODE_H, NewNode, Node, NodeKind, NodeStatus, Session, SessionState, TodoStatus, UpdateSession},
+    text::clip,
 };
 
 /// Sessions the user has not dealt with yet (not placed on any desk, not
@@ -360,6 +361,35 @@ pub fn SessionBrowser(state: DeskState, viewport: RwSignal<Viewport>) -> impl In
     }
 }
 
+fn ongoing_activity<'a>(
+    state: SessionState,
+    prompt: Option<&'a str>,
+    message: Option<&'a str>,
+) -> [Option<&'a str>; 2] {
+    if matches!(state, SessionState::Active | SessionState::Waiting) {
+        [prompt, message].map(|text| text.map(str::trim).filter(|text| !text.is_empty()))
+    } else {
+        [None, None]
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ongoing_activity_uses_only_available_text_while_working() {
+    assert_eq!(
+        ongoing_activity(SessionState::Active, Some(" prompt "), Some(" message ")),
+        [Some("prompt"), Some("message")],
+    );
+    assert_eq!(
+        ongoing_activity(SessionState::Waiting, Some("  "), Some("question?")),
+        [None, Some("question?")],
+    );
+    assert_eq!(ongoing_activity(SessionState::Active, None, None), [None, None]);
+    for state in [SessionState::Idle, SessionState::Ended, SessionState::Archived] {
+        assert_eq!(ongoing_activity(state, Some("prompt"), Some("message")), [None, None]);
+    }
+}
+
 /// The body of a session node on the canvas.
 #[component]
 pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
@@ -369,9 +399,26 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
         None => view! {
             <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
             <div class="muted small">"session unknown"</div>
+            <NodeNotes node />
         }
             .into_any(),
         Some(s) => {
+            let [prompt, message] = ongoing_activity(s.state, s.last_prompt.as_deref(), s.last_message.as_deref());
+            let has_activity = prompt.is_some() || message.is_some();
+            let last_state = s.last_state().filter(|_| !has_activity);
+            let has_last_state = last_state.is_some();
+            let compact_preview = move || node.with(|n| {
+                n.h <= DEFAULT_NODE_H && (has_activity || !has_last_state && !n.body.trim().is_empty())
+            });
+            let activity = [("Last prompt", prompt), ("Last message", message)]
+                .into_iter()
+                .filter_map(|(label, text)| text.map(|text| (label, clip(text, 160))))
+                .map(|(label, text)| view! {
+                    <div class="small session-activity ellipsis">
+                        <span class="muted">{label}": "</span>{text}
+                    </div>
+                })
+                .collect_view();
             let (done, total) = s.todo_progress();
             let pct = (done * 100).checked_div(total).unwrap_or(0);
             let current = s
@@ -381,7 +428,7 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
                 .map(|t| t.content.clone());
             let at = s.last_activity_at;
             view! {
-                <div class="node-head">
+                <div class="node-head" class:compact=compact_preview>
                     <span class="pill agent">{s.agent.clone()}</span>
                     <span class=state_class(s.state) title="Agent state">{s.state.label()}</span>
                     {move || {
@@ -398,15 +445,19 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
                     <span class="spacer"></span>
                     <span class="muted small">{move || ago(at, now.get())}</span>
                 </div>
-                <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
+                <div class="node-title" class:ellipsis=compact_preview>{move || node.with(|n| n.title.clone())}</div>
+                {if has_activity {
+                    view! { <div class="session-activity-preview">{activity}</div> }.into_any()
+                } else if let Some(l) = last_state {
+                    let (label, text) = (l.label, l.text.to_string());
+                    view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }.into_any()
+                } else {
+                    view! { <NodeNotes node /> }.into_any()
+                }}
                 <div class="muted small ellipsis">
                     {s.machine.clone()}
                     {s.git_branch.clone().map(|b| format!(" · {b}"))}
                 </div>
-                {s.last_state().map(|l| {
-                    let (label, text) = (l.label, l.text.to_string());
-                    view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }
-                })}
                 {(total > 0)
                     .then(|| {
                         view! {
@@ -445,14 +496,17 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             let hint2 = hint.clone();
             let cmd = s.resume_cmd.clone();
             let at = s.last_activity_at;
+            let [_, message] = ongoing_activity(s.state, s.last_prompt.as_deref(), s.last_message.as_deref());
+            let latest = message
+                .map(|text| ("Last message", text.to_string(), s.last_message_at))
+                .or_else(|| s.last_state().map(|l| (l.label, l.text.to_string(), l.at)));
             view! {
                     <div class="row wrap">
                         <span class="pill agent">{s.agent.clone()}</span>
                         <span class=state_class(s.state)>{s.state.label()}</span>
                         <span class="muted small">{move || format!("active {}", ago(at, now.get()))}</span>
                     </div>
-                    {s.last_state().map(|l| {
-                        let (label, text, rat) = (l.label, l.text.to_string(), l.at);
+                    {latest.map(|(label, text, rat)| {
                         view! {
                             <div class="recap" class:message=label != "Last known state">
                                 <div class="recap-head">
