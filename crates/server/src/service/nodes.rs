@@ -116,6 +116,15 @@ pub async fn create(ctx: &Ctx<'_>, desk_id: i64, mut new: NewNode) -> Result<Nod
             if target == desk_id {
                 return Err(ApiError::BadRequest("a portal must lead to another desk".into()));
             }
+            let exists = node::Entity::find()
+                .filter(node::Column::DeskId.eq(desk_id))
+                .filter(node::Column::TargetDeskId.eq(target))
+                .one(ctx.db)
+                .await?
+                .is_some();
+            if exists {
+                return Err(ApiError::Conflict("this desk already has a link to that desk".into()));
+            }
             if new.title.trim().is_empty() {
                 new.title = t.name;
             }

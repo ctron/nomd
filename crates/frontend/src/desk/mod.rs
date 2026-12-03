@@ -213,8 +213,17 @@ fn DeskView(desk_id: i64) -> impl IntoView {
             }
         });
     };
+    // desks this one has no link to yet (a desk needs only one link to another)
     let other_desks = move || {
-        state.desks.with(|m| m.values().filter(|d| d.id != desk_id).map(|d| (d.id, d.name.clone())).collect::<Vec<_>>())
+        let linked = state.nodes.with(|m| {
+            m.values().filter_map(|n| n.with(|n| n.target_desk_id)).collect::<std::collections::HashSet<_>>()
+        });
+        state.desks.with(|m| {
+            m.values()
+                .filter(|d| d.id != desk_id && !linked.contains(&d.id))
+                .map(|d| (d.id, d.name.clone()))
+                .collect::<Vec<_>>()
+        })
     };
 
     let rename = move |_| {

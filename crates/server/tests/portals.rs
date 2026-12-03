@@ -52,6 +52,8 @@ async fn portals_and_moving() {
     assert_eq!(r.status(), StatusCode::BAD_REQUEST, "tasks have no target");
     let portal: Node = json_of!(app, post, &ta, nodes(work.id), json!({"kind": "portal", "title": "", "target_desk_id": archive.id}));
     assert_eq!((portal.kind, portal.title.as_str(), portal.target_desk_id), (NodeKind::Portal, "Archive", Some(archive.id)));
+    let r = call!(app, post, &ta, nodes(work.id), json!({"kind": "portal", "title": "", "target_desk_id": archive.id}));
+    assert_eq!(r.status(), StatusCode::CONFLICT, "a second link to the same desk");
     let r = call!(app, patch, &ta, format!("/api/nodes/{}", portal.id), json!({"kind": "task"}));
     assert_eq!(r.status(), StatusCode::BAD_REQUEST, "a portal stays a portal");
 
