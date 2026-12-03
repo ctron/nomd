@@ -30,9 +30,10 @@ enum Gesture {
     None,
     /// `moved`: more than a click (a click on the canvas deselects)
     Pan { sx: f64, sy: f64, px: f64, py: f64, moved: bool },
-    Drag { id: i64, off_x: f64, off_y: f64, moved: bool },
+    /// `cx`/`cy`: where the press was (screen); not `moved`: a click, which selects
+    Drag { id: i64, off_x: f64, off_y: f64, cx: f64, cy: f64, moved: bool },
     Connect { from: i64 },
-    Resize { id: i64, sx: f64, sy: f64, w: f64, h: f64, moved: bool },
+    Resize { id: i64, sx: f64, sy: f64, cx: f64, cy: f64, w: f64, h: f64, moved: bool },
 }
 
 /// How far (px) the pointer may move for a press to still be a click
@@ -130,8 +131,8 @@ pub fn Canvas(
             let Some(id) = id_attr(&r, "data-resize") else { return };
             let Some(node) = state.node(id) else { return };
             let node = node.get_untracked();
-            state.selection.set(Selection::Node(id));
-            Gesture::Resize { id, sx: wx, sy: wy, w: node.w, h: node.h, moved: false }
+            let (cx, cy) = (ev.client_x() as f64, ev.client_y() as f64);
+            Gesture::Resize { id, sx: wx, sy: wy, cx, cy, w: node.w, h: node.h, moved: false }
         } else if let Some(h) = closest(&target, "[data-handle]") {
             let Some(from) = id_attr(&h, "data-handle") else { return };
             connect_line.set(Some((from, (wx, wy))));
@@ -140,8 +141,9 @@ pub fn Canvas(
             let Some(id) = id_attr(&n, "data-node") else { return };
             let Some(node) = state.node(id) else { return };
             let node = node.get_untracked();
-            state.selection.set(Selection::Node(id));
-            Gesture::Drag { id, off_x: wx - node.x, off_y: wy - node.y, moved: false }
+            // selecting (and opening the side panel) waits for the release: only a click selects
+            let (cx, cy) = (ev.client_x() as f64, ev.client_y() as f64);
+            Gesture::Drag { id, off_x: wx - node.x, off_y: wy - node.y, cx, cy, moved: false }
         } else if let Some(e) = closest(&target, "[data-edge]") {
             if let Some(id) = id_attr(&e, "data-edge") {
                 state.selection.set(Selection::Edge(id));
@@ -175,11 +177,14 @@ pub fn Canvas(
                 v.py = py + ev.client_y() as f64 - sy;
             });
         }
-        Gesture::Drag { id, off_x, off_y, moved } => {
+        Gesture::Drag { id, off_x, off_y, cx, cy, moved } => {
             let Some(sig) = state.node(id) else { return };
             if !moved {
+                if (ev.client_x() as f64 - cx).hypot(ev.client_y() as f64 - cy) < CLICK_SLOP {
+                    return;
+                }
                 state.dragging.set(Some(id));
-                gesture.set_value(Gesture::Drag { id, off_x, off_y, moved: true });
+                gesture.set_value(Gesture::Drag { id, off_x, off_y, cx, cy, moved: true });
             }
             let (wx, wy) = to_world(ev.client_x(), ev.client_y());
             sig.update(|n| {
@@ -199,11 +204,14 @@ pub fn Canvas(
         Gesture::Connect { from } => {
             connect_line.set(Some((from, to_world(ev.client_x(), ev.client_y()))));
         }
-        Gesture::Resize { id, sx, sy, w, h, moved } => {
+        Gesture::Resize { id, sx, sy, cx, cy, w, h, moved } => {
             let Some(sig) = state.node(id) else { return };
             if !moved {
+                if (ev.client_x() as f64 - cx).hypot(ev.client_y() as f64 - cy) < CLICK_SLOP {
+                    return;
+                }
                 state.dragging.set(Some(id));
-                gesture.set_value(Gesture::Resize { id, sx, sy, w, h, moved: true });
+                gesture.set_value(Gesture::Resize { id, sx, sy, cx, cy, w, h, moved: true });
             }
             let (wx, wy) = to_world(ev.client_x(), ev.client_y());
             sig.update(|n| {
@@ -278,6 +286,9 @@ pub fn Canvas(
                 }
             }
             Gesture::Pan { moved: false, .. } => state.selection.set(Selection::None),
+            Gesture::Drag { id, moved: false, .. } | Gesture::Resize { id, moved: false, .. } => {
+                state.selection.set(Selection::Node(id));
+            }
             _ => {}
         }
     };
