@@ -195,3 +195,53 @@ async fn matched_by_the_first_prompt() {
     let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", late.id), json!({}));
     assert_eq!(n.session_id, None);
 }
+
+/// A session card on the desk, dropped on another card: merged into it.
+#[actix_web::test]
+async fn session_card_dropped_on_a_card() {
+    let (db, ta, _tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+    let laptop = machine!(app, "alice", "correct horse", "laptop");
+    let work: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let nodes = format!("/api/desks/{}/nodes", work.id);
+    let edges = format!("/api/desks/{}/edges", work.id);
+    let snapshot = format!("/api/desks/{}/snapshot", work.id);
+
+    let s: Session = json_of!(app, post, &laptop, "/api/sessions/report", json!({"agent": "codex", "external_id": "t-1", "event": "start"}));
+    let sc: Node = json_of!(app, post, &ta, nodes, json!({"kind": "session", "title": "", "session_id": s.id}));
+    let task: Node = json_of!(app, post, &ta, nodes, json!({"title": "Show ongoing work"}));
+    let dep: Node = json_of!(app, post, &ta, nodes, json!({"title": "Inbox"}));
+    let elsewhere: Node = json_of!(app, post, &ta, nodes, json!({"title": "Notes"}));
+    // the session card: a dependency the task has too, one of its own, one to the task
+    for (from, to) in [(sc.id, dep.id), (task.id, dep.id), (elsewhere.id, sc.id), (sc.id, task.id)] {
+        let _: Edge = json_of!(app, post, &ta, edges, json!({"from": from, "to": to, "kind": "depends_on"}));
+    }
+    for (n, url) in [(sc.id, "https://github.com/o/r/issues/1"), (sc.id, "https://github.com/o/r/issues/2"), (task.id, "https://github.com/o/r/issues/1")] {
+        let _: Ref = json_of!(app, post, &ta, format!("/api/nodes/{n}/refs"), json!({"url": url}));
+    }
+    let _: Ref = json_of!(app, post, &ta, format!("/api/nodes/{}/refs", elsewhere.id), json!({"url": format!("#{}", sc.id)}));
+
+    let n: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", task.id), json!({"session": s.id}));
+    assert_eq!((n.session_id, n.kind, n.title.as_str()), (Some(s.id), NodeKind::Task, "Show ongoing work"));
+    assert_eq!(call!(app, get, &ta, format!("/api/nodes/{}", sc.id), json!({})).status(), StatusCode::NOT_FOUND);
+
+    let snap: DeskSnapshot = json_of!(app, get, &ta, snapshot, json!({}));
+    let mut e: Vec<(i64, i64)> = snap.edges.iter().map(|e| (e.from, e.to)).collect();
+    e.sort();
+    let mut want = vec![(task.id, dep.id), (elsewhere.id, task.id)];
+    want.sort();
+    assert_eq!(e, want, "connections moved, without duplicates or a loop");
+    let mut r: Vec<(i64, String)> = snap.refs.iter().map(|r| (r.node_id, r.key.clone())).collect();
+    r.sort();
+    let mut want = vec![(task.id, "o/r#1".to_string()), (task.id, "o/r#2".to_string()), (elsewhere.id, format!("#{}", task.id))];
+    want.sort();
+    assert_eq!(r, want, "references moved, card links follow");
+
+    // a card with a session of its own (not a session card) isn't merged
+    let s2: Session = json_of!(app, post, &laptop, "/api/sessions/report", json!({"agent": "codex", "external_id": "t-2", "event": "start"}));
+    let other: Node = json_of!(app, post, &ta, nodes, json!({"title": "Other"}));
+    let _: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", other.id), json!({"session": s2.id}));
+    let r = call!(app, patch, &ta, format!("/api/nodes/{}", dep.id), json!({"session": s2.id}));
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+}

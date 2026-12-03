@@ -99,7 +99,9 @@ agent can set the card to done or blocked. Running the command again for that
 card is refused, with how to resume the running session instead; `--force`
 starts a new one (the card then follows it, the old session goes back to the
 inbox). A running session can also be dragged from the Sessions inbox onto a
-card. How each agent is started is `start_cmd` in the client config
+card, and a session card already on the desk can be dropped onto a card: the
+card takes the session, and the session card's connections and references move
+to it. How each agent is started is `start_cmd` in the client config
 (`{prompt}`, and `{session_id}` for agents that accept a preset session id).
 
 nomd knows the started session by the session id it preset (Claude Code), by a

@@ -8,7 +8,7 @@ use sea_orm::{
     QueryOrder, Set,
 };
 
-const MAX_REFS_PER_NODE: u64 = 50;
+pub(crate) const MAX_REFS_PER_NODE: u64 = 50;
 
 pub fn to_api(r: reference::Model, desk_id: i64) -> Result<Ref, ApiError> {
     Ok(Ref {

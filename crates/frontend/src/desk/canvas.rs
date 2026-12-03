@@ -202,12 +202,8 @@ pub fn Canvas(
                 n.x = (wx - off_x).round();
                 n.y = (wy - off_y).round();
             });
-            // over a portal? (portals themselves do not go through portals)
-            let target = if sig.with_untracked(|n| n.kind == NodeKind::Portal) {
-                None
-            } else {
-                portal_at(state, wx, wy, id)
-            };
+            // over a portal, or (a session card) over a card that takes its session?
+            let target = drop_target_at(state, wx, wy, id);
             if state.drop_target.get_untracked() != target {
                 state.drop_target.set(target);
             }
@@ -238,10 +234,15 @@ pub fn Canvas(
         gesture.set_value(Gesture::None);
         match g {
             Gesture::Drag { id, moved: true, .. } if state.drop_target.get_untracked().is_some() => {
-                let portal = state.drop_target.get_untracked().unwrap_or_default();
+                let target = state.drop_target.get_untracked().unwrap_or_default();
                 state.drop_target.set(None);
                 state.dragging.set(None);
-                move_through(state, id, portal);
+                let portal = state.node(target).is_some_and(|n| n.with_untracked(|n| n.kind == NodeKind::Portal));
+                if portal {
+                    move_through(state, id, target);
+                } else {
+                    merge_session_card(state, id, target);
+                }
             }
             Gesture::Drag { id, moved: true, .. } | Gesture::Resize { id, moved: true, .. } => {
                 state.dragging.set(None);
@@ -566,13 +567,23 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
 /// Drag data of a session dragged from the inbox onto a card.
 pub const SESSION_DRAG: &str = "application/x-nomd-session";
 
-/// The portal (other than `except`) whose card contains the world point.
-fn portal_at(state: DeskState, x: f64, y: f64, except: i64) -> Option<i64> {
+/// Where the dragged card would go when dropped at the world point: a portal
+/// (portals themselves don't go through portals), or, for a card made from a
+/// session, a card without a session (it takes the session over).
+fn drop_target_at(state: DeskState, x: f64, y: f64, dragged: i64) -> Option<i64> {
+    let kind = state.node(dragged)?.with_untracked(|n| n.kind);
+    if kind == NodeKind::Portal {
+        return None;
+    }
+    let session_card = kind == NodeKind::Session;
     state.nodes.with_untracked(|m| {
         m.values().rev().find_map(|n| {
             n.with_untracked(|n| {
-                (n.id != except
-                    && n.kind == NodeKind::Portal
+                let takes = n.kind == NodeKind::Portal
+                    || (session_card && n.session_id.is_none() && n.kind != NodeKind::Session);
+                (n.id != dragged
+                    && takes
+                    && !state.hidden(n)
                     && x >= n.x
                     && x <= n.x + n.w
                     && y >= n.y
@@ -581,6 +592,31 @@ fn portal_at(state: DeskState, x: f64, y: f64, except: i64) -> Option<i64> {
             })
         })
     })
+}
+
+/// A session card dropped on a card: that card takes the session over, the
+/// session card is merged into it. On failure it goes back to where the
+/// server has it.
+fn merge_session_card(state: DeskState, id: i64, target: i64) {
+    let Some(session) = state.node(id).and_then(|n| n.with_untracked(|n| n.session_id)) else { return };
+    spawn_local(async move {
+        let upd = UpdateNode { session: Some(session), ..Default::default() };
+        match api::update_node(target, upd).await {
+            Ok(n) => {
+                state.remove_node(id);
+                state.upsert_node(n);
+                state.selection.set(Selection::Node(target));
+            }
+            Err(e) => {
+                state.show_error(e.to_string());
+                if let Ok(n) = api::get_node(id).await
+                    && let Some(sig) = state.node(id)
+                {
+                    sig.set(n);
+                }
+            }
+        }
+    });
 }
 
 /// Move a card to the desk behind a portal; on failure it goes back to

@@ -265,7 +265,9 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateNode) -> Result<Node, Api
 /// Make a card the card of a session (started for it, or dropped on it): it
 /// keeps its kind, title, notes and connections. With `replace`, a card that
 /// has a session already follows the new one; the old one goes back to the
-/// session inbox unless it is on a desk elsewhere.
+/// session inbox unless it is on a desk elsewhere. When the session is on the
+/// desk as a card of its own (placed from the inbox), that card is merged
+/// into this one.
 pub async fn attach_session(ctx: &Ctx<'_>, card: node::Model, session_id: i64, replace: bool) -> Result<Node, ApiError> {
     if card.target_desk_id.is_some() {
         return Err(ApiError::BadRequest("desk links cannot have a session".into()));
@@ -282,22 +284,118 @@ pub async fn attach_session(ctx: &Ctx<'_>, card: node::Model, session_id: i64, r
         .filter(node::Column::SessionId.eq(session_id))
         .one(ctx.db)
         .await?;
-    if elsewhere.is_some() {
-        return Err(ApiError::Conflict("this session is already on the desk".into()));
-    }
+    let txn = ctx.db.begin().await?;
+    let changes = match elsewhere {
+        Some(from) if from.kind == NodeKind::Session.as_str() => merge_into(&txn, &from, &card).await?,
+        Some(_) => return Err(ApiError::Conflict("this session is already on the desk".into())),
+        None => Vec::new(),
+    };
     let old = card.session_id;
     let version = card.version;
+    // room for the session's state, todos and machine
+    let h = card.h.max(SESSION_NODE_H);
     let mut am: node::ActiveModel = card.into();
     am.session_id = Set(Some(session_id));
+    am.h = Set(h);
     am.version = Set(version + 1);
     am.updated_at = Set(Utc::now());
-    let n = to_api(am.update(ctx.db).await?)?;
+    let n = to_api(am.update(&txn).await?)?;
+    txn.commit().await?;
+    changes.into_iter().for_each(|c| ctx.publish(c));
     ctx.publish(Change::Node(n.clone()));
     super::sessions::mark_seen(ctx, session_id).await?;
     if let Some(old) = old {
         super::sessions::unsee_if_unplaced(ctx, old).await?;
     }
     Ok(n)
+}
+
+/// A session card dropped on another card of its desk: its connections,
+/// references and remembered links go to `into` (duplicates and links between
+/// the two dropped), card links to it point to `into`, and it is deleted.
+/// Returns the changes to publish.
+async fn merge_into(db: &impl ConnectionTrait, from: &node::Model, into: &node::Model) -> Result<Vec<Change>, ApiError> {
+    let desk_id = into.desk_id;
+    let mut changes = Vec::new();
+    let end = |n: i64| if n == from.id { into.id } else { n };
+
+    // connections: re-added at the other card (no loops, no duplicates, no cycles)
+    let (theirs, others): (Vec<edge::Model>, Vec<edge::Model>) = edge::Entity::find()
+        .filter(edge::Column::DeskId.eq(desk_id))
+        .order_by_asc(edge::Column::Id)
+        .all(db)
+        .await?
+        .into_iter()
+        .partition(|e| e.from_node == from.id || e.to_node == from.id);
+    let mut existing = others.into_iter().map(super::edges::to_api).collect::<Result<Vec<_>, _>>()?;
+    edge::Entity::delete_many()
+        .filter(edge::Column::Id.is_in(theirs.iter().map(|e| e.id)))
+        .exec(db)
+        .await?;
+    for e in theirs {
+        changes.push(Change::EdgeDeleted { id: e.id, desk_id });
+        let kind = e.kind.parse().map_err(|err: String| ApiError::Internal(anyhow::anyhow!("edge {}: {err}", e.id)))?;
+        if let Some(e) = add_edge(db, desk_id, (end(e.from_node), end(e.to_node), kind), &mut existing, e.via_move).await? {
+            changes.push(Change::Edge(e));
+        }
+    }
+
+    // references: those the card doesn't have yet (the rest go with the old card)
+    let mut urls: HashSet<String> = reference::Entity::find()
+        .filter(reference::Column::NodeId.eq(into.id))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|r| r.url)
+        .collect();
+    let self_link = nomd_common::refs::card(into.id).url;
+    for r in reference::Entity::find().filter(reference::Column::NodeId.eq(from.id)).order_by_asc(reference::Column::Id).all(db).await? {
+        if urls.len() as u64 >= super::refs::MAX_REFS_PER_NODE || r.url == self_link || !urls.insert(r.url.clone()) {
+            continue;
+        }
+        let mut am: reference::ActiveModel = r.into();
+        am.node_id = Set(into.id);
+        changes.push(Change::Ref(super::refs::to_api(am.update(db).await?, desk_id)?));
+    }
+
+    // card links to the old card (on any desk) now lead to this one
+    let link = nomd_common::refs::card(from.id);
+    let to = nomd_common::refs::card(into.id);
+    for r in reference::Entity::find().filter(reference::Column::Url.eq(&link.url)).all(db).await? {
+        if r.node_id == from.id {
+            continue;
+        }
+        let Some(holder) = node::Entity::find_by_id(r.node_id).one(db).await? else { continue };
+        let has_it = reference::Entity::find()
+            .filter(reference::Column::NodeId.eq(r.node_id))
+            .filter(reference::Column::Url.eq(&to.url))
+            .one(db)
+            .await?
+            .is_some();
+        if r.node_id == into.id || has_it {
+            reference::Entity::delete_by_id(r.id).exec(db).await?;
+            changes.push(Change::RefDeleted { id: r.id, node_id: r.node_id, desk_id: holder.desk_id });
+        } else {
+            let mut am: reference::ActiveModel = r.into();
+            am.key = Set(to.key.clone());
+            am.url = Set(to.url.clone());
+            am.title = Set(Some(into.title.clone()));
+            changes.push(Change::Ref(super::refs::to_api(am.update(db).await?, holder.desk_id)?));
+        }
+    }
+
+    // connections to other desks, remembered for when the cards meet again
+    for col in [moved_link::Column::FromNode, moved_link::Column::ToNode] {
+        moved_link::Entity::update_many()
+            .col_expr(col, sea_orm::sea_query::Expr::value(into.id))
+            .filter(col.eq(from.id))
+            .exec(db)
+            .await?;
+    }
+
+    node::Entity::delete_by_id(from.id).exec(db).await?;
+    changes.push(Change::NodeDeleted { id: from.id, desk_id });
+    Ok(changes)
 }
 
 pub async fn delete(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
