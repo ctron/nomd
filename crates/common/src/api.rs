@@ -110,10 +110,18 @@ macro_rules! string_enum {
 string_enum!(NodeKind {
     Task = "task",
     Note = "note",
+    Bug = "bug",
+    Feature = "feature",
     Session = "session",
     /// Stands for another desk: cards dropped on it move there
     Portal = "portal",
 } default Task);
+
+impl NodeKind {
+    /// The kinds a user can pick for a card (sessions and portals come from
+    /// what they stand for).
+    pub const PLAIN: [NodeKind; 4] = [NodeKind::Task, NodeKind::Bug, NodeKind::Feature, NodeKind::Note];
+}
 
 string_enum!(
     /// What happens to the connections of a card that moves to another desk.

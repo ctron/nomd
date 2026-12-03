@@ -182,7 +182,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                                 }
                             }
                         >
-                            {[NodeKind::Task, NodeKind::Note]
+                            {NodeKind::PLAIN
                                 .iter()
                                 .map(|k| view! { <option value=k.as_str()>{k.as_str()}</option> })
                                 .collect_view()}

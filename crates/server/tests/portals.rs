@@ -153,6 +153,14 @@ async fn portals_and_moving() {
     let d: Desk = json_of!(app, patch, &ta, format!("/api/desks/{}", work.id), json!({"name": "Work!", "version": d.version}));
     assert!(d.hide_done && d.name == "Work!");
 
+    // bug and feature cards; kinds switch freely among the plain ones
+    let bug: Node = json_of!(app, post, &ta, nodes(work.id), json!({"title": "crash", "kind": "bug"}));
+    assert_eq!(bug.kind, NodeKind::Bug);
+    let f: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", bug.id), json!({"kind": "feature"}));
+    assert_eq!(f.kind, NodeKind::Feature);
+    let r = call!(app, patch, &ta, format!("/api/nodes/{}", bug.id), json!({"kind": "portal"}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
     // hiding a card is independent of its status; showing hidden cards is a desk setting
     let c: Node = json_of!(app, post, &ta, nodes(work.id), json!({"title": "Later"}));
     assert!(!c.hidden);

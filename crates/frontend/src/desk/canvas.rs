@@ -477,6 +477,11 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
                     view! {
                         <div class="node-head">
                             <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span>
+                            {move || {
+                                let k = node.with(|n| n.kind);
+                                matches!(k, NodeKind::Bug | NodeKind::Feature)
+                                    .then(|| view! { <span class=format!("pill kind kind-{k}")>{k.as_str()}</span> })
+                            }}
                         </div>
                         <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
                         <div class="node-preview">{preview}</div>

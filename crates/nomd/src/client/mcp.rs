@@ -39,6 +39,8 @@ pub struct DeskArg {
 pub struct CreateNodeArgs {
     pub desk: i64,
     pub title: String,
+    /// task (default), bug, feature or note
+    pub kind: Option<String>,
     /// Notes (Markdown)
     pub body: Option<String>,
     /// Ids of nodes this new node depends on
@@ -97,6 +99,9 @@ fn describe_desk(out: &mut String, snap: &DeskSnapshot, sessions: &[Session]) {
     nodes.sort_by_key(|n| (n.hidden, n.status == NodeStatus::Done, n.id));
     for n in nodes {
         let mut line = format!("- #{} [{}] {}", n.id, n.status, n.title);
+        if matches!(n.kind, NodeKind::Bug | NodeKind::Feature | NodeKind::Note) {
+            line = format!("- #{} [{}] {}: {}", n.id, n.status, n.kind, n.title);
+        }
         if n.hidden {
             line.push_str(" (hidden by the user)");
         }
@@ -187,10 +192,15 @@ impl NomdMcp {
         Ok(out)
     }
 
-    #[tool(description = "Create a task node on a desk, optionally depending on other nodes and with references.")]
+    #[tool(description = "Create a node (task, bug, feature or note) on a desk, optionally depending on other nodes and with references.")]
     async fn create_node(&self, Parameters(a): Parameters<CreateNodeArgs>) -> ToolResult {
+        let kind = match a.kind.as_deref().map(str::parse::<NodeKind>) {
+            None => NodeKind::Task,
+            Some(Ok(k)) if NodeKind::PLAIN.contains(&k) => k,
+            Some(_) => return Err(format!("unknown kind {:?}: use task, bug, feature or note", a.kind.unwrap_or_default())),
+        };
         let new = NewNode {
-            kind: NodeKind::Task,
+            kind,
             title: a.title,
             body: a.body.unwrap_or_default(),
             ..Default::default()
