@@ -10,6 +10,7 @@ pub struct Model {
     pub version: i64,
     pub hide_done: bool,
     pub show_hidden: bool,
+    pub pinned: bool,
     pub created_at: ChronoDateTimeUtc,
 }
 

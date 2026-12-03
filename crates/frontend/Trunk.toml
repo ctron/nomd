@@ -7,4 +7,4 @@ dist = "dist"
 port = 6061
 
 [[proxy]]
-backend = "http://127.0.0.1:8080/api/"
+backend = "http://localhost:6060/api/"

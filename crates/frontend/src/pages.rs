@@ -1,4 +1,5 @@
-use crate::{Auth, api};
+use crate::{Auth, api, pinned::Pinned};
+use nomd_common::api::UpdateDesk;
 use leptos::prelude::*;
 use leptos_router::{
     components::{A, Redirect},
@@ -142,7 +143,14 @@ pub fn SettingsPage() -> impl IntoView {
 
 #[component]
 fn DeskList() -> impl IntoView {
+    let pinned = expect_context::<Pinned>();
     let desks = LocalResource::new(api::desks);
+    // keep the navigation bar in step with what the list shows
+    Effect::new(move |_| {
+        if let Some(Ok(list)) = desks.get() {
+            pinned.set_all(&list);
+        }
+    });
     let name = RwSignal::new(String::new());
     let error = RwSignal::new(None::<String>);
     let navigate = use_navigate();
@@ -172,6 +180,15 @@ fn DeskList() -> impl IntoView {
         });
     };
 
+    let toggle_pin = move |id: i64, pin: bool| {
+        leptos::task::spawn_local(async move {
+            match api::update_desk(id, UpdateDesk { pinned: Some(pin), ..Default::default() }).await {
+                Ok(_) => desks.refetch(),
+                Err(e) => error.set(Some(e.to_string())),
+            }
+        });
+    };
+
     view! {
         <section class="desks">
             <h2>"Desks"</h2>
@@ -190,9 +207,21 @@ fn DeskList() -> impl IntoView {
                                             .into_iter()
                                             .map(|d| {
                                                 let name = d.name.clone();
+                                                let pin = d.pinned;
                                                 view! {
-                                                    <li>
+                                                    <li class:pinned=pin>
+                                                        <button
+                                                            class="star"
+                                                            class:active=pin
+                                                            title=if pin { "Unpin: remove from the navigation bar" } else { "Pin: show in the navigation bar and on top" }
+                                                            aria-label=if pin { "Unpin desk" } else { "Pin desk" }
+                                                            aria-pressed=if pin { "true" } else { "false" }
+                                                            on:click=move |_| toggle_pin(d.id, !pin)
+                                                        >
+                                                            {if pin { "★" } else { "☆" }}
+                                                        </button>
                                                         <a href=format!("/desk/{}", d.id)>{d.name}</a>
+                                                        <span class="spacer"></span>
                                                         <button
                                                             class="link small"
                                                             title="Delete desk"
@@ -233,6 +262,7 @@ fn DeskList() -> impl IntoView {
 #[component]
 fn Shell(#[prop(optional)] full: bool, children: Children) -> impl IntoView {
     let auth = expect_context::<Auth>();
+    let pinned = expect_context::<Pinned>();
     let logout = Action::new_local(move |_: &()| async move {
         let _ = api::logout().await;
         auth.me.set(None);
@@ -245,6 +275,9 @@ fn Shell(#[prop(optional)] full: bool, children: Children) -> impl IntoView {
                 <A href="/" exact=true>"Desks"</A>
                 <A href="/sessions">"Sessions"</A>
                 <A href="/settings">"Settings"</A>
+                <For each=move || pinned.0.get() key=|p| p.clone() let((id, name))>
+                    <A href=format!("/desk/{id}") attr:class="pinned-desk">{name}</A>
+                </For>
             </nav>
             <span class="spacer"></span>
             <span class="muted">{move || auth.me.get().map(|m| m.username)}</span>

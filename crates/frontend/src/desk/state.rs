@@ -37,6 +37,8 @@ pub struct DeskState {
     pub notice: RwSignal<Option<String>>,
     /// The portal a dragged card would be moved through on release
     pub drop_target: RwSignal<Option<i64>>,
+    /// The pinned desks in the navigation bar, kept in step with this desk
+    pinned: Option<crate::pinned::Pinned>,
 }
 
 impl DeskState {
@@ -57,7 +59,16 @@ impl DeskState {
             desks_pending: StoredValue::new(false),
             notice: RwSignal::new(None),
             drop_target: RwSignal::new(None),
+            pinned: use_context(),
         }
+    }
+
+    /// Take a newer state of this desk (name, view settings, pinned).
+    pub fn set_desk(&self, d: Desk) {
+        if let Some(p) = self.pinned {
+            p.update(&d);
+        }
+        self.desk.set(Some(d));
     }
 
     /// Reload the desk list soon (changes elsewhere come in bursts).
@@ -212,7 +223,7 @@ impl DeskState {
     }
 
     pub fn apply_snapshot(&self, snap: DeskSnapshot) {
-        self.desk.set(Some(snap.desk));
+        self.set_desk(snap.desk);
         let ids: Vec<i64> = snap.nodes.iter().map(|n| n.id).collect();
         for n in snap.nodes {
             self.upsert_node(n);
@@ -259,10 +270,15 @@ impl DeskState {
             }
             Change::Desk(d) => {
                 if self.desk.with_untracked(|c| c.as_ref().is_none_or(|c| d.version > c.version)) {
-                    self.desk.set(Some(d));
+                    self.set_desk(d);
                 }
             }
-            Change::DeskDeleted { .. } => self.deleted.set(true),
+            Change::DeskDeleted { id } => {
+                if let Some(p) = self.pinned {
+                    p.remove(id);
+                }
+                self.deleted.set(true);
+            }
             Change::Node(n) => self.upsert_node(n),
             Change::NodeDeleted { id, .. } => self.remove_node(id),
             Change::Edge(e) => self.upsert_edge(e),

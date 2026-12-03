@@ -169,10 +169,11 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let hidden_count = move || count(|n| n.hidden);
     let show_done = move || state.desk.with(|d| d.as_ref().is_some_and(|d| !d.hide_done));
     let show_hidden = move || state.desk.with(|d| d.as_ref().is_some_and(|d| d.show_hidden));
+    let pinned = move || state.desk.with(|d| d.as_ref().is_some_and(|d| d.pinned));
     let set_view = move |upd: UpdateDesk| {
         spawn_local(async move {
             match api::update_desk(desk_id, upd).await {
-                Ok(d) => state.desk.set(Some(d)),
+                Ok(d) => state.set_desk(d),
                 Err(e) => state.show_error(e.to_string()),
             }
         });
@@ -242,7 +243,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         spawn_local(async move {
             let upd = UpdateDesk { name: Some(name), version: Some(desk.version), ..Default::default() };
             match api::update_desk(desk.id, upd).await {
-                Ok(d) => state.desk.set(Some(d)),
+                Ok(d) => state.set_desk(d),
                 Err(e) => state.show_error(e.to_string()),
             }
         });
@@ -264,11 +265,22 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         >
             <div class="desk">
                 <Canvas state viewport connect_kind />
-                <div class="toolbar">
+                // laid out only once the desk is loaded: its name would push everything aside
+                <div class="toolbar" class:loading=move || state.desk.with(Option::is_none)>
                     <a href="/" class="back" title="All desks">"←"</a>
                     <strong class="desk-name" title="Click to rename" on:click=rename>
                         {move || state.desk.get().map(|d| d.name)}
                     </strong>
+                    <button
+                        class="star"
+                        class:active=pinned
+                        title=move || if pinned() { "Unpin: remove from the navigation bar" } else { "Pin: show in the navigation bar and on top of the desk list" }
+                        aria-label=move || if pinned() { "Unpin desk" } else { "Pin desk" }
+                        aria-pressed=move || if pinned() { "true" } else { "false" }
+                        on:click=move |_| set_view(UpdateDesk { pinned: Some(!pinned()), ..Default::default() })
+                    >
+                        {move || if pinned() { "★" } else { "☆" }}
+                    </button>
                     <button on:click=add_node>"+ Node"</button>
                     <select class="add-portal" title="A card that leads to another desk; drop cards on it to move them there" on:change=add_portal>
                         <option value="" selected>"+ Desk link"</option>

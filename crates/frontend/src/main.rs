@@ -3,6 +3,7 @@ mod connections;
 mod desk;
 mod live;
 mod pages;
+mod pinned;
 mod sessions;
 mod settings;
 mod util;
@@ -34,12 +35,23 @@ fn App() -> impl IntoView {
         checked: RwSignal::new(false),
     };
     provide_context(auth);
+    let pinned = pinned::Pinned::new();
+    provide_context(pinned);
     // one shared clock for relative times
     util::now_signal();
 
     leptos::task::spawn_local(async move {
         auth.me.set(api::me().await.ok());
         auth.checked.set(true);
+    });
+    // the pinned desks of whoever is logged in
+    let logged_in = Memo::new(move |_| auth.me.with(|m| m.is_some()));
+    Effect::new(move |_| {
+        if logged_in.get() {
+            pinned.reload();
+        } else {
+            pinned.0.set(Vec::new());
+        }
     });
 
     view! {

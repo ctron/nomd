@@ -46,6 +46,9 @@ pub struct Desk {
     /// View setting: hidden cards are shown (faded)
     #[serde(default)]
     pub show_hidden: bool,
+    /// Shown in the navigation bar and first in the desk list
+    #[serde(default)]
+    pub pinned: bool,
     /// Number of cards on the desk (only in desk lists)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<u64>,
@@ -67,6 +70,8 @@ pub struct UpdateDesk {
     pub hide_done: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_hidden: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
 }
 
 // ---------------------------------------------------------------- nodes

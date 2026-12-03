@@ -210,3 +210,44 @@ async fn references() {
     let req = test::TestRequest::delete().uri(&format!("/api/refs/{}", r.id)).insert_header(auth(&ta)).to_request();
     assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NO_CONTENT);
 }
+
+#[actix_web::test]
+async fn pinned_desks_come_first() {
+    let (db, ta, tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+
+    let mut ids = vec![];
+    for name in ["alpha", "beta", "gamma"] {
+        let req = test::TestRequest::post().uri("/api/desks").insert_header(auth(&ta))
+            .set_json(json!({"name": name})).to_request();
+        let d: Desk = test::call_and_read_body_json(&app, req).await;
+        assert!(!d.pinned);
+        ids.push(d.id);
+    }
+
+    // pinning is a setting: no version needed
+    let req = test::TestRequest::patch().uri(&format!("/api/desks/{}", ids[2])).insert_header(auth(&ta))
+        .set_json(json!({"pinned": true})).to_request();
+    let d: Desk = test::call_and_read_body_json(&app, req).await;
+    assert!(d.pinned && d.name == "gamma");
+
+    let names = |list: Vec<Desk>| list.into_iter().map(|d| (d.name, d.pinned)).collect::<Vec<_>>();
+    let req = test::TestRequest::get().uri("/api/desks").insert_header(auth(&ta)).to_request();
+    let list: Vec<Desk> = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(names(list), [("gamma".into(), true), ("alpha".into(), false), ("beta".into(), false)]);
+
+    // others cannot pin it
+    let req = test::TestRequest::patch().uri(&format!("/api/desks/{}", ids[0])).insert_header(auth(&tb))
+        .set_json(json!({"pinned": true})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NOT_FOUND);
+
+    // unpinning puts it back in place
+    let req = test::TestRequest::patch().uri(&format!("/api/desks/{}", ids[2])).insert_header(auth(&ta))
+        .set_json(json!({"pinned": false})).to_request();
+    let d: Desk = test::call_and_read_body_json(&app, req).await;
+    assert!(!d.pinned);
+    let req = test::TestRequest::get().uri("/api/desks").insert_header(auth(&ta)).to_request();
+    let list: Vec<Desk> = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(names(list), [("alpha".into(), false), ("beta".into(), false), ("gamma".into(), false)]);
+}

@@ -16,6 +16,7 @@ pub fn to_api(d: desk::Model) -> Desk {
         version: d.version,
         hide_done: d.hide_done,
         show_hidden: d.show_hidden,
+        pinned: d.pinned,
         cards: None,
     }
 }
@@ -37,10 +38,11 @@ pub async fn owned(ctx: &Ctx<'_>, id: i64) -> Result<desk::Model, ApiError> {
         .ok_or(ApiError::NotFound)
 }
 
-/// The user's desks with the number of cards on each.
+/// The user's desks with the number of cards on each, pinned ones first.
 pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Desk>, ApiError> {
     let desks = desk::Entity::find()
         .filter(desk::Column::UserId.eq(ctx.user_id))
+        .order_by_desc(desk::Column::Pinned)
         .order_by_asc(desk::Column::Name)
         .all(ctx.db)
         .await?;
@@ -102,6 +104,7 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateDesk) -> Result<Desk, Api
     let views = [
         (desk::Column::HideDone, upd.hide_done),
         (desk::Column::ShowHidden, upd.show_hidden),
+        (desk::Column::Pinned, upd.pinned),
     ];
     for (col, value) in views {
         let Some(value) = value else { continue };
