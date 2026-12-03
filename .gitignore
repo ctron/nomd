@@ -3,3 +3,4 @@
 /crates/frontend/dist
 /data
 /nomd.toml
+.codegraph/
