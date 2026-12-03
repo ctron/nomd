@@ -241,7 +241,23 @@ table.list tr:last-child td { border-bottom: none; }
 }
 table.list .recap.clamp { max-width: 40rem; margin-top: .25rem; color: var(--muted); }
 .recap-head { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: .2rem; }
-.session-details .summary { margin: 0; white-space: pre-wrap; font-size: .9rem; }
+.last-prompt {
+  /* the server keeps at most 2000 characters; the browser shows 3 lines of them */
+  white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer;
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+}
+.last-prompt.open { display: block; -webkit-line-clamp: none; line-clamp: none; max-height: 16em; overflow: auto; cursor: default; }
+.summary-box { display: flex; flex-direction: column; gap: .3rem; }
+.summary-head { align-items: center; }
+/* long notes scroll; drag the bottom-right corner to make the box taller */
+.session-details .summary {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.4;
+  min-height: 2em; overflow: auto; resize: vertical;
+  /* as tall as the text, at most 9em; a real height (not max-height), so the grip can drag past it */
+  height: 9em; height: calc-size(auto, min(size, 9em));
+  padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
+}
+.inspector textarea.summary-edit { flex: none; height: 12em; min-height: 4em; resize: vertical; }
 ul.todos { list-style: none; margin: 0; padding: 0; font-size: .85rem; display: flex; flex-direction: column; gap: .2rem; }
 ul.todos li::before { content: "○ "; color: var(--muted); }
 ul.todos li.todo-in_progress::before { content: "◐ "; color: var(--accent); }

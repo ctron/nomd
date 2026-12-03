@@ -12,19 +12,11 @@ use sea_orm::{
     QuerySelect, Set, TransactionTrait,
     sea_query::{Expr, ExprTrait},
 };
+use nomd_common::text::{MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
 use std::collections::HashMap;
 
 const MAX_TODOS: usize = 200;
 const MAX_EVENTS: u64 = 200;
-
-fn clip(s: &str, max: usize) -> String {
-    let s = s.trim();
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        s.chars().take(max - 1).collect::<String>() + "…"
-    }
-}
 
 fn clip_opt(s: Option<String>, max: usize) -> Option<String> {
     s.map(|s| clip(&s, max)).filter(|s| !s.is_empty())
@@ -133,7 +125,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
 
     let now = Utc::now();
     let at = std::cmp::min(r.at.unwrap_or(now), now);
-    let prompt = clip_opt(r.prompt, 500);
+    let prompt = clip_opt(r.prompt, MAX_PROMPT);
     let txn = ctx.db.begin().await?;
 
     let existing = agent_session::Entity::find()
@@ -170,7 +162,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
 
     let current_title = existing.as_ref().and_then(|s| s.title.clone());
     // recaps carry their own time: keep the newest, whatever order they arrive in
-    if let Some(recap) = clip_opt(r.recap, 20_000) {
+    if let Some(recap) = clip_opt(r.recap, MAX_RECAP) {
         let recap_at = std::cmp::min(r.recap_at.unwrap_or(at), now);
         let current = existing.as_ref().and_then(|s| s.recap_at);
         if current.is_none_or(|c| recap_at > c) {
@@ -201,7 +193,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
         if let Some(state) = r.state {
             am.state = Set(state.as_str().into());
         }
-        if let Some(v) = clip_opt(r.summary, 5000) {
+        if let Some(v) = clip_opt(r.summary, MAX_SUMMARY) {
             am.summary = Set(Some(v));
         }
         if prompt.is_some() {
@@ -289,6 +281,9 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateSession) -> Result<Sessio
     }
     if let Some(state) = upd.state {
         am.state = Set(state.as_str().into());
+    }
+    if let Some(summary) = upd.summary {
+        am.summary = Set(clip_opt(Some(summary), MAX_SUMMARY));
     }
     am.version = Set(version + 1);
     am.update(ctx.db).await?;

@@ -3,6 +3,7 @@
 pub mod api;
 pub mod desk;
 pub mod refs;
+pub mod text;
 #[cfg(feature = "config")]
 pub mod config;
 

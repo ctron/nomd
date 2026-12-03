@@ -426,10 +426,29 @@ pub struct SessionReport {
     pub at: Option<DateTime<Utc>>,
 }
 
+impl SessionReport {
+    /// Cut free text (prompt, recap, summary) to the limits in [`crate::text`].
+    pub fn clip_text(&mut self) {
+        use crate::text::{MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
+        for (field, max) in [
+            (&mut self.prompt, MAX_PROMPT),
+            (&mut self.recap, MAX_RECAP),
+            (&mut self.summary, MAX_SUMMARY),
+        ] {
+            if let Some(v) = field {
+                *v = clip(v, max);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct UpdateSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<SessionState>,
+    /// Replaces the handoff note; an empty text removes it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }

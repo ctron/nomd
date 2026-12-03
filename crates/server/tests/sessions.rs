@@ -157,6 +157,24 @@ async fn session_nodes() {
     let req = test::TestRequest::get().uri(&format!("/api/sessions/{}", s.id)).insert_header(auth(&bob_token)).to_request();
     assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NOT_FOUND);
 
+    // the summary can be edited and removed, by its owner only
+    let s_uri = format!("/api/sessions/{}", s.id);
+    let req = test::TestRequest::patch().uri(&s_uri).insert_header(auth(&bob_token))
+        .set_json(json!({"summary": "mine now"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NOT_FOUND);
+    let req = test::TestRequest::patch().uri(&s_uri).insert_header(auth(&user_token))
+        .set_json(json!({"summary": "  Halfway; next: tests  "})).to_request();
+    let s2: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(s2.summary.as_deref(), Some("Halfway; next: tests"));
+    let req = test::TestRequest::patch().uri(&s_uri).insert_header(auth(&user_token))
+        .set_json(json!({"state": "idle"})).to_request();
+    let s2: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(s2.summary.as_deref(), Some("Halfway; next: tests"), "other updates keep it");
+    let req = test::TestRequest::patch().uri(&s_uri).insert_header(auth(&user_token))
+        .set_json(json!({"summary": ""})).to_request();
+    let s2: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(s2.summary, None);
+
     // deleting the session turns the node into a task
     let req = test::TestRequest::delete().uri(&format!("/api/sessions/{}", s.id)).insert_header(auth(&user_token)).to_request();
     assert_eq!(test::call_service(&app, req).await.status(), StatusCode::NO_CONTENT);

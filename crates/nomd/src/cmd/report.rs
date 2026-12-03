@@ -62,8 +62,10 @@ pub async fn run(config_path: Option<PathBuf>, args: ReportArgs) -> anyhow::Resu
     spool::deliver(&client, enrich(&client, report)).await
 }
 
-/// Fill in what the agent did not tell: working directory, git, resume command.
+/// Fill in what the agent did not tell (working directory, git, resume
+/// command), and cut oversized text such as a pasted log in the prompt.
 pub fn enrich(client: &Client, mut r: SessionReport) -> SessionReport {
+    r.clip_text();
     let cwd = r
         .cwd
         .clone()
