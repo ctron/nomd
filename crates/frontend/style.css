@@ -107,6 +107,8 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .node.done .node-title { text-decoration: line-through; color: var(--muted); }
 .node-head { display: flex; gap: .3rem; flex-shrink: 0; }
 .node-title { flex-shrink: 0; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* one-line rows (machine · branch, current todo, progress bar) keep their size; only the text block gives way */
+.node > .ellipsis, .node > .progress { flex-shrink: 0; }
 .node-preview {
   font-size: .8rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere;
   /* the fade sits in the bottom padding: only text that does not fit fades out */

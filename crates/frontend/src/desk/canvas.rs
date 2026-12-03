@@ -37,6 +37,8 @@ enum Gesture {
 /// Smallest card size when resizing (world units)
 const MIN_W: f64 = 120.0;
 const MIN_H: f64 = 72.0;
+/// Session cards have one more fixed row (machine · branch)
+const MIN_H_SESSION: f64 = 92.0;
 
 fn closest(target: &Element, selector: &str) -> Option<Element> {
     target.closest(selector).ok().flatten()
@@ -174,7 +176,8 @@ pub fn Canvas(
             let (wx, wy) = to_world(ev.client_x(), ev.client_y());
             sig.update(|n| {
                 n.w = (w + wx - sx).round().max(MIN_W);
-                n.h = (h + wy - sy).round().max(MIN_H);
+                let min_h = if n.kind == NodeKind::Session { MIN_H_SESSION } else { MIN_H };
+                n.h = (h + wy - sy).round().max(min_h);
             });
         }
     };
