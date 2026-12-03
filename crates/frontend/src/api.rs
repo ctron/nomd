@@ -6,7 +6,7 @@ use nomd_common::{
     api::{
         Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, NewRef,
         Node, ORIGIN_HEADER, Ref, UpdateDesk, UpdateNode, Session, UpdateSession, Machine,
-        ApiToken, CreatedToken, NewToken,
+        ApiToken, CreatedToken, NewToken, MoveNode, UpdateMe,
     },
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -134,6 +134,15 @@ pub async fn get_node(id: i64) -> Result<Node, ApiError> {
 
 pub async fn update_node(id: i64, upd: UpdateNode) -> Result<Node, ApiError> {
     send(Request::patch(&format!("/api/nodes/{id}")), &upd).await
+}
+
+/// Move a card to the desk a portal leads to.
+pub async fn move_node(id: i64, portal: i64) -> Result<Node, ApiError> {
+    send(Request::post(&format!("/api/nodes/{id}/move")), &MoveNode { portal }).await
+}
+
+pub async fn update_me(upd: UpdateMe) -> Result<Me, ApiError> {
+    send(Request::patch("/api/me"), &upd).await
 }
 
 pub async fn delete_node(id: i64) -> Result<(), ApiError> {

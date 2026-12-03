@@ -9,6 +9,7 @@ pub struct Model {
     pub username: String,
     pub password_hash: String,
     pub created_at: ChronoDateTimeUtc,
+    pub move_links: String,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

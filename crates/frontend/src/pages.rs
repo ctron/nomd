@@ -90,6 +90,34 @@ pub fn Desk() -> impl IntoView {
     }
 }
 
+/// `/node/<id>` (card links): open the card on whatever desk it is now.
+#[component]
+pub fn NodeLink() -> impl IntoView {
+    let params = leptos_router::hooks::use_params_map();
+    let navigate = use_navigate();
+    let error = RwSignal::new(None::<String>);
+    let id = params.with_untracked(|p| p.get("id").and_then(|v| v.parse::<i64>().ok()));
+    leptos::task::spawn_local(async move {
+        let Some(id) = id else { return error.set(Some("Not a card".into())) };
+        match api::get_node(id).await {
+            Ok(n) => navigate(
+                &format!("/desk/{}?select={id}", n.desk_id),
+                leptos_router::NavigateOptions { replace: true, ..Default::default() },
+            ),
+            Err(_) => error.set(Some("This card does not exist anymore.".into())),
+        }
+    });
+    view! {
+        <RequireAuth>
+            <Shell>
+                <section class="page">
+                    {move || error.get().map(|e| view! { <p class="muted">{e} " " <a href="/">"Back"</a></p> })}
+                </section>
+            </Shell>
+        </RequireAuth>
+    }
+}
+
 #[component]
 pub fn Sessions() -> impl IntoView {
     view! {

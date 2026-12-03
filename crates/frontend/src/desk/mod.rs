@@ -16,8 +16,8 @@ use crate::{
 use canvas::{Canvas, Viewport};
 use inspector::Inspector;
 use leptos::{prelude::*, task::spawn_local};
-use leptos_router::hooks::{use_navigate, use_params_map};
-use nomd_common::api::{EdgeKind, ServerEvent};
+use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
+use nomd_common::api::{EdgeKind, NewNode, NodeKind, NodeStatus, ServerEvent, UpdateDesk};
 use send_wrapper::SendWrapper;
 use state::{DeskState, Selection};
 
@@ -73,11 +73,15 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         spawn_local(async move {
             let res = api::snapshot(desk_id).await;
             let sessions = api::sessions().await;
+            let desks = api::desks().await;
             if load_seq.get_value() != seq {
                 return;
             }
             if let Ok(list) = sessions {
                 state.set_sessions(list);
+            }
+            if let Ok(list) = desks {
+                state.desks.set(list.into_iter().map(|d| (d.id, d)).collect());
             }
             match res {
                 Ok(s) => state.apply_snapshot(s),
@@ -119,12 +123,98 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         }
     });
 
-    // errors disappear after a while
+    // errors and notices disappear after a while
     Effect::new(move |_| {
         if state.error.get().is_some() {
             set_timeout(move || state.error.set(None), std::time::Duration::from_secs(6));
         }
     });
+    Effect::new(move |_| {
+        if state.notice.get().is_some() {
+            set_timeout(move || state.notice.set(None), std::time::Duration::from_secs(4));
+        }
+    });
+
+    // `?select=<node id>` (card links): select that card once it is loaded
+    let query = use_query_map();
+    let wanted = query.with_untracked(|q| q.get("select").and_then(|v| v.parse::<i64>().ok()));
+    if let Some(id) = wanted {
+        let done = StoredValue::new(false);
+        Effect::new(move |_| {
+            if !done.get_value() && state.nodes.with(|m| m.contains_key(&id)) {
+                done.set_value(true);
+                state.selection.set(state::Selection::Node(id));
+            }
+        });
+    }
+
+    // a selected card that gets hidden is deselected
+    Effect::new(move |_| {
+        if let Selection::Node(id) = state.selection.get()
+            && state.nodes.with(|m| m.contains_key(&id))
+            && !state.visible(id)
+        {
+            state.selection.set(Selection::None);
+        }
+    });
+
+    let done_count = move || {
+        state.nodes.with(|m| m.values().filter(|n| n.with(|n| n.status == NodeStatus::Done && n.kind != NodeKind::Portal)).count())
+    };
+    let hide_done = move || state.desk.with(|d| d.as_ref().is_some_and(|d| d.hide_done));
+    let toggle_done = move |_| {
+        let upd = UpdateDesk { hide_done: Some(!hide_done()), ..Default::default() };
+        spawn_local(async move {
+            match api::update_desk(desk_id, upd).await {
+                Ok(d) => state.desk.set(Some(d)),
+                Err(e) => state.show_error(e.to_string()),
+            }
+        });
+    };
+
+    // a portal to another desk (or a new one), near the top left of the view
+    let add_portal = move |ev: leptos::ev::Event| {
+        let choice = event_target_value(&ev);
+        // back to the "+ Desk link" label
+        if let Some(sel) = ev.target().and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlSelectElement>(t).ok()) {
+            sel.set_value("");
+        }
+        let v = viewport.get_untracked();
+        let index = state.nodes.with_untracked(|m| m.len()) as f64 % 4.0;
+        let (x, y) = (((320.0 - v.px) / v.zoom + index * 30.0).round(), ((140.0 - v.py) / v.zoom + index * 30.0).round());
+        spawn_local(async move {
+            let target = match choice.as_str() {
+                "" => return,
+                "new" => {
+                    let Ok(Some(name)) = window().prompt_with_message("Name of the new desk") else { return };
+                    if name.trim().is_empty() {
+                        return;
+                    }
+                    match api::create_desk(name).await {
+                        Ok(d) => d.id,
+                        Err(e) => return state.show_error(e.to_string()),
+                    }
+                }
+                id => match id.parse::<i64>() {
+                    Ok(id) => id,
+                    Err(_) => return,
+                },
+            };
+            let new = NewNode { kind: NodeKind::Portal, target_desk_id: Some(target), x, y, ..Default::default() };
+            match api::create_node(desk_id, new).await {
+                Ok(n) => {
+                    let id = n.id;
+                    state.upsert_node(n);
+                    state.selection.set(Selection::Node(id));
+                    state.refresh_desks();
+                }
+                Err(e) => state.show_error(e.to_string()),
+            }
+        });
+    };
+    let other_desks = move || {
+        state.desks.with(|m| m.values().filter(|d| d.id != desk_id).map(|d| (d.id, d.name.clone())).collect::<Vec<_>>())
+    };
 
     let rename = move |_| {
         let Some(desk) = state.desk.get_untracked() else { return };
@@ -135,7 +225,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
             return;
         }
         spawn_local(async move {
-            let upd = nomd_common::api::UpdateDesk { name, version: desk.version };
+            let upd = UpdateDesk { name: Some(name), version: Some(desk.version), ..Default::default() };
             match api::update_desk(desk.id, upd).await {
                 Ok(d) => state.desk.set(Some(d)),
                 Err(e) => state.show_error(e.to_string()),
@@ -165,6 +255,11 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                         {move || state.desk.get().map(|d| d.name)}
                     </strong>
                     <button on:click=add_node>"+ Node"</button>
+                    <select class="add-portal" title="A card that leads to another desk; drop cards on it to move them there" on:change=add_portal>
+                        <option value="" selected>"+ Desk link"</option>
+                        {move || other_desks().into_iter().map(|(id, name)| view! { <option value=id.to_string()>{name}</option> }).collect_view()}
+                        <option value="new">"New desk…"</option>
+                    </select>
                     <span class="seg" title="Kind of new connections">
                         <button
                             class:active=move || connect_kind.get() == EdgeKind::DependsOn
@@ -188,6 +283,14 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                     >
                         {move || format!("Sessions ({})", session::inbox(state).len())}
                     </button>
+                    <button
+                        class="link"
+                        class:active=hide_done
+                        title="Show or hide the cards that are done"
+                        on:click=toggle_done
+                    >
+                        {move || if hide_done() { format!("Done: hidden ({})", done_count()) } else { "Done: shown".to_string() }}
+                    </button>
                     <button class="link" title="Reset view" on:click=move |_| viewport.set(Viewport::default())>
                         {move || format!("{:.0}%", viewport.get().zoom * 100.0)}
                     </button>
@@ -205,6 +308,9 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                 </Show>
                 {move || state.error.get().map(|e| view! {
                     <div class="toast" on:click=move |_| state.error.set(None)>{e}</div>
+                })}
+                {move || state.notice.get().map(|m| view! {
+                    <div class="toast notice" on:click=move |_| state.notice.set(None)>{m}</div>
                 })}
                 {move || (state.nodes.with(|m| m.is_empty()) && state.desk.with(|d| d.is_some())).then(|| view! {
                     <div class="hint">"Double-click anywhere to add a node. Drag a node's right dot onto another node to connect them."</div>

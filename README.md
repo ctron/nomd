@@ -22,7 +22,12 @@ Open http://localhost:8080.
 - Double-click the canvas (or use **+ Node**) to add a node; click it to edit it in the side panel.
 - Drag the dot on a node's right edge onto another node to connect them. The toolbar picks
   *depends on* (arrow, checked for cycles) or *relates to* (dashed).
+  Dropping the dot on empty canvas creates a new connected node.
 - Each node has a status you set yourself: todo, doing, blocked or done.
+- **Done: shown / hidden** in the toolbar hides the done cards of a desk (a view setting; nothing is lost).
+- **+ Desk link** adds a card that stands for another desk (e.g. an *Archive*). Drop a card on it to
+  move the card there; double-click it to open that desk. Connections to cards that stay behind
+  attach to the desk link, or become card links (`#12`) on both cards, or both (see **Settings**).
 - Every open tab is updated live; concurrent edits of the same node are detected (no silent overwrite).
 
 ## Coding-agent sessions

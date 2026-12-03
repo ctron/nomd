@@ -58,25 +58,37 @@ pub fn delete_edge(state: DeskState, id: i64) {
     });
 }
 
-/// Create a node at the given world position and select it.
+/// Create a node centered on the given world position and select it.
 pub fn create_node_at(state: DeskState, x: f64, y: f64) {
-    spawn_local(async move {
-        let new = NewNode {
-            kind: NodeKind::Task,
-            title: "New task".into(),
-            x: (x - nomd_common::api::DEFAULT_NODE_W / 2.0).round(),
-            y: (y - nomd_common::api::DEFAULT_NODE_H / 2.0).round(),
-            ..Default::default()
-        };
-        match api::create_node(state.desk_id, new).await {
-            Ok(n) => {
-                let id = n.id;
-                state.upsert_node(n);
-                state.selection.set(Selection::Node(id));
-            }
+    let x = x - nomd_common::api::DEFAULT_NODE_W / 2.0;
+    spawn_local(new_task(state, x, y, None));
+}
+
+/// A new task with its top-left corner at `x` and its middle at `y`,
+/// optionally connected from another node; it is selected with its title
+/// ready to be typed over.
+async fn new_task(state: DeskState, x: f64, y: f64, from: Option<(i64, EdgeKind)>) {
+    let new = NewNode {
+        kind: NodeKind::Task,
+        title: "New task".into(),
+        x: x.round(),
+        y: (y - nomd_common::api::DEFAULT_NODE_H / 2.0).round(),
+        ..Default::default()
+    };
+    let n = match api::create_node(state.desk_id, new).await {
+        Ok(n) => n,
+        Err(e) => return state.show_error(e.to_string()),
+    };
+    let id = n.id;
+    state.upsert_node(n);
+    if let Some((from, kind)) = from {
+        match api::create_edge(state.desk_id, NewEdge { from, to: id, kind }).await {
+            Ok(e) => state.upsert_edge(e),
             Err(e) => state.show_error(e.to_string()),
         }
-    });
+    }
+    state.fresh.set(Some(id));
+    state.selection.set(Selection::Node(id));
 }
 
 #[component]
@@ -163,6 +175,15 @@ pub fn Canvas(
                 n.x = (wx - off_x).round();
                 n.y = (wy - off_y).round();
             });
+            // over a portal? (portals themselves do not go through portals)
+            let target = if sig.with_untracked(|n| n.kind == NodeKind::Portal) {
+                None
+            } else {
+                portal_at(state, wx, wy, id)
+            };
+            if state.drop_target.get_untracked() != target {
+                state.drop_target.set(target);
+            }
         }
         Gesture::Connect { from } => {
             connect_line.set(Some((from, to_world(ev.client_x(), ev.client_y()))));
@@ -186,6 +207,12 @@ pub fn Canvas(
         let g = gesture.get_value();
         gesture.set_value(Gesture::None);
         match g {
+            Gesture::Drag { id, moved: true, .. } if state.drop_target.get_untracked().is_some() => {
+                let portal = state.drop_target.get_untracked().unwrap_or_default();
+                state.drop_target.set(None);
+                state.dragging.set(None);
+                move_through(state, id, portal);
+            }
             Gesture::Drag { id, moved: true, .. } | Gesture::Resize { id, moved: true, .. } => {
                 state.dragging.set(None);
                 let Some(sig) = state.node(id) else { return };
@@ -212,10 +239,19 @@ pub fn Canvas(
             }
             Gesture::Connect { from } => {
                 connect_line.set(None);
-                let target = document()
-                    .element_from_point(ev.client_x() as f32, ev.client_y() as f32)
-                    .and_then(|el| closest(&el, "[data-node]"))
+                let under = document().element_from_point(ev.client_x() as f32, ev.client_y() as f32);
+                let target = under
+                    .as_ref()
+                    .and_then(|el| closest(el, "[data-node]"))
                     .and_then(|el| id_attr(&el, "data-node"));
+                // dropped on empty canvas: a new card there, connected
+                let on_canvas = under.as_ref().is_some_and(|el| {
+                    closest(el, ".canvas").is_some() && closest(el, "[data-node], [data-edge]").is_none()
+                });
+                if target.is_none() && on_canvas {
+                    let (wx, wy) = to_world(ev.client_x(), ev.client_y());
+                    spawn_local(new_task(state, wx, wy, Some((from, connect_kind.get_untracked()))));
+                }
                 if let Some(to) = target.filter(|to| *to != from) {
                     let kind = connect_kind.get_untracked();
                     spawn_local(async move {
@@ -234,8 +270,21 @@ pub fn Canvas(
         }
     };
 
+    let navigate = leptos_router::hooks::use_navigate();
     let on_dblclick = move |ev: ev::MouseEvent| {
-        let Some(target) = ev.target().and_then(|t| t.dyn_into::<Element>().ok()) else { return };
+        // not `ev.target()`: the pointer capture of the first click makes that the canvas
+        let Some(target) = document().element_from_point(ev.client_x() as f32, ev.client_y() as f32) else {
+            return;
+        };
+        // a portal opens the desk it leads to
+        if let Some(desk) = closest(&target, "[data-node]")
+            .and_then(|el| id_attr(&el, "data-node"))
+            .and_then(|id| state.node(id))
+            .and_then(|n| n.with_untracked(|n| n.target_desk_id))
+        {
+            navigate(&format!("/desk/{desk}"), Default::default());
+            return;
+        }
         if closest(&target, "[data-node], [data-edge]").is_some() {
             return;
         }
@@ -358,6 +407,9 @@ fn EdgeLine(state: DeskState, edge: nomd_common::api::Edge) -> impl IntoView {
     let line = Memo::new(move |_| {
         let (a, b) = state.nodes.with(|m| (m.get(&from).cloned(), m.get(&to).cloned()));
         let (a, b) = (a?.get(), b?.get());
+        if state.hidden(&a) || state.hidden(&b) {
+            return None;
+        }
         Some(geom::edge_line(&a, &b))
     });
     let selected = move || state.selection.get() == Selection::Edge(edge.id);
@@ -410,11 +462,16 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
             class:done=move || status() == NodeStatus::Done
             class:note=move || node.with(|n| n.kind == NodeKind::Note)
             class:session=move || node.with(|n| n.kind == NodeKind::Session)
+            class:portal=move || node.with(|n| n.kind == NodeKind::Portal)
+            class:drop-target=move || state.drop_target.get() == Some(id)
+            class:hidden=move || node.with(|n| state.hidden(n))
             style=style
         >
             {move || {
                 if node.with(|n| n.kind == NodeKind::Session) {
                     view! { <super::session::SessionCardBody state node /> }.into_any()
+                } else if let Some(desk) = node.with(|n| n.target_desk_id) {
+                    view! { <PortalBody state node desk /> }.into_any()
                 } else {
                     view! {
                         <div class="node-head">
@@ -429,6 +486,72 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
             <super::refs::RefChips state node_id=id />
             <div class="handle" data-handle=id title="Drag to another node to connect"></div>
             <div class="resize" data-resize=id title="Drag to resize"></div>
+        </div>
+    }
+}
+
+/// The portal (other than `except`) whose card contains the world point.
+fn portal_at(state: DeskState, x: f64, y: f64, except: i64) -> Option<i64> {
+    state.nodes.with_untracked(|m| {
+        m.values().rev().find_map(|n| {
+            n.with_untracked(|n| {
+                (n.id != except
+                    && n.kind == NodeKind::Portal
+                    && x >= n.x
+                    && x <= n.x + n.w
+                    && y >= n.y
+                    && y <= n.y + n.h)
+                    .then_some(n.id)
+            })
+        })
+    })
+}
+
+/// Move a card to the desk behind a portal; on failure it goes back to
+/// where the server has it.
+fn move_through(state: DeskState, id: i64, portal: i64) {
+    let desk = state
+        .node(portal)
+        .and_then(|p| p.with_untracked(|p| p.target_desk_id))
+        .and_then(|d| state.desks.with_untracked(|m| m.get(&d).map(|d| d.name.clone())))
+        .unwrap_or_else(|| "the other desk".into());
+    let title = state.node(id).map(|n| n.with_untracked(|n| n.title.clone())).unwrap_or_default();
+    spawn_local(async move {
+        match api::move_node(id, portal).await {
+            Ok(_) => {
+                state.remove_node(id);
+                state.refresh_desks();
+                state.show_notice(format!("Moved \u{201c}{title}\u{201d} to {desk}"));
+            }
+            Err(e) => {
+                state.show_error(e.to_string());
+                if let Ok(n) = api::get_node(id).await
+                    && let Some(sig) = state.node(id)
+                {
+                    sig.set(n);
+                }
+            }
+        }
+    });
+}
+
+/// A card standing for another desk: its name and how many cards are there.
+#[component]
+fn PortalBody(state: DeskState, node: RwSignal<Node>, desk: i64) -> impl IntoView {
+    let info = move || state.desks.with(|m| m.get(&desk).map(|d| (d.name.clone(), d.cards.unwrap_or(0))));
+    let name = move || info().map(|(n, _)| n).unwrap_or_else(|| node.with(|n| n.title.clone()));
+    let cards = move || match info().map(|(_, c)| c) {
+        Some(1) => "1 card".to_string(),
+        Some(c) => format!("{c} cards"),
+        None => String::new(),
+    };
+    view! {
+        <div class="portal-body" title="Drop cards here to move them to this desk; double-click to open it">
+            <span class="portal-icon">"⇢"</span>
+            <div>
+                <div class="node-title">{name}</div>
+                <div class="muted small">{cards}</div>
+            </div>
         </div>
     }
 }

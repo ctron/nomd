@@ -5,7 +5,7 @@ use crate::{
     util::{ago, copy_to_clipboard, now_signal, origin},
 };
 use leptos::{prelude::*, task::spawn_local};
-use nomd_common::api::CreatedToken;
+use nomd_common::api::{CreatedToken, MoveLinks, UpdateMe};
 
 #[component]
 pub fn Settings() -> impl IntoView {
@@ -60,11 +60,34 @@ pub fn Settings() -> impl IntoView {
         });
     };
 
+    // what happens to the connections of a card moved to another desk
+    let auth = expect_context::<crate::Auth>();
+    let move_links = move || auth.me.with(|m| m.as_ref().map(|m| m.move_links).unwrap_or_default());
+    let set_move_links = move |ev: leptos::ev::Event| {
+        let Ok(v) = event_target_value(&ev).parse::<MoveLinks>() else { return };
+        spawn_local(async move {
+            match api::update_me(UpdateMe { move_links: Some(v) }).await {
+                Ok(me) => auth.me.set(Some(me)),
+                Err(e) => error.set(Some(e.to_string())),
+            }
+        });
+    };
+
     let login_cmd = format!("nomd login --server {}", origin());
     let login_cmd2 = login_cmd.clone();
 
     view! {
         <section class="page">
+            <h2>"Desks"</h2>
+            <label class="setting">
+                "When a card is moved to another desk (dropped on a desk link), its connections to cards that stay"
+                <select on:change=set_move_links prop:value=move || move_links().as_str()>
+                    <option value="portal">"attach to the desk link"</option>
+                    <option value="reference">"become card links on both cards"</option>
+                    <option value="both">"both"</option>
+                </select>
+            </label>
+
             <h2>"Connect a machine"</h2>
             <p>"On each machine where you run coding agents:"</p>
             <div class="resume">

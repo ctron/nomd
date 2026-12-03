@@ -1,7 +1,7 @@
 use super::{Ctx, nodes};
 use crate::error::ApiError;
 use chrono::Utc;
-use nomd_common::api::{Change, NewRef, Ref};
+use nomd_common::api::{Change, NewRef, Ref, RefKind};
 use nomd_entity::{node, reference};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
@@ -38,11 +38,65 @@ pub async fn list(db: &impl ConnectionTrait, desk_id: i64) -> Result<Vec<Ref>, A
         .collect()
 }
 
+/// The references of one node, as seen on `desk_id`.
+pub async fn of_node(db: &impl ConnectionTrait, node_id: i64, desk_id: i64) -> Result<Vec<Ref>, ApiError> {
+    reference::Entity::find()
+        .filter(reference::Column::NodeId.eq(node_id))
+        .order_by_asc(reference::Column::Id)
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|r| to_api(r, desk_id))
+        .collect()
+}
+
+/// Link card `node_id` to card `target` (a card-link reference titled
+/// `title`), unless that link exists or the card has too many references.
+pub async fn insert_card_link(
+    db: &impl ConnectionTrait,
+    node_id: i64,
+    target: i64,
+    title: String,
+) -> Result<Option<reference::Model>, ApiError> {
+    let link = nomd_common::refs::card(target);
+    let existing = reference::Entity::find().filter(reference::Column::NodeId.eq(node_id));
+    if existing.clone().count(db).await? >= MAX_REFS_PER_NODE
+        || existing.filter(reference::Column::Url.eq(&link.url)).one(db).await?.is_some()
+    {
+        return Ok(None);
+    }
+    let r = reference::ActiveModel {
+        node_id: Set(node_id),
+        kind: Set(link.kind.as_str().into()),
+        key: Set(link.key),
+        url: Set(link.url),
+        title: Set(Some(title)),
+        created_at: Set(Utc::now()),
+        ..Default::default()
+    }
+    .insert(db)
+    .await?;
+    Ok(Some(r))
+}
+
 pub async fn create(ctx: &Ctx<'_>, node_id: i64, new: NewRef) -> Result<Ref, ApiError> {
     let n = nodes::owned(ctx, node_id).await?;
     let parsed = nomd_common::refs::parse(&new.url).map_err(ApiError::BadRequest)?;
     if parsed.url.len() > 2000 {
         return Err(ApiError::BadRequest("link too long".into()));
+    }
+    // a card link: to one of the user's cards, titled with its name and desk
+    let mut title = None;
+    if parsed.kind == RefKind::Card {
+        let target = nomd_common::refs::card_id(&parsed.key).unwrap_or_default();
+        if target == node_id {
+            return Err(ApiError::BadRequest("a card cannot link to itself".into()));
+        }
+        let t = nodes::owned(ctx, target)
+            .await
+            .map_err(|_| ApiError::BadRequest(format!("there is no card {}", parsed.key)))?;
+        let d = super::desks::owned(ctx, t.desk_id).await?;
+        title = Some(format!("{} ({})", t.title, d.name));
     }
 
     let existing = reference::Entity::find()
@@ -64,6 +118,7 @@ pub async fn create(ctx: &Ctx<'_>, node_id: i64, new: NewRef) -> Result<Ref, Api
         kind: Set(parsed.kind.as_str().into()),
         key: Set(parsed.key),
         url: Set(parsed.url),
+        title: Set(title),
         created_at: Set(Utc::now()),
         ..Default::default()
     }

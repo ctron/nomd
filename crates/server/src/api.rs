@@ -4,7 +4,7 @@ use crate::{AppState, auth::AuthUser, error::ApiError, service};
 use actix_web::{FromRequest, HttpRequest, HttpResponse, dev::Payload, web};
 use crate::auth::Via;
 use nomd_common::api::{
-    NewDesk, NewEdge, NewNode, NewRef, NewToken, ORIGIN_HEADER, SessionReport, UpdateDesk,
+    MoveNode, NewDesk, NewEdge, NewNode, NewRef, NewToken, ORIGIN_HEADER, SessionReport, UpdateDesk,
     UpdateNode, UpdateSession,
 };
 use std::future::{Ready, ready};
@@ -30,6 +30,7 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
             .route(web::patch().to(update_node))
             .route(web::delete().to(delete_node)),
     )
+    .route("/nodes/{id}/move", web::post().to(move_node))
     .route("/edges/{id}", web::delete().to(delete_edge))
     .route("/nodes/{id}/refs", web::post().to(create_ref))
     .route("/refs/{id}", web::delete().to(delete_ref))
@@ -123,6 +124,17 @@ async fn create_node(
 ) -> Res {
     let n = service::nodes::create(&ctx(&state, &user, o), *id, body.into_inner()).await?;
     Ok(HttpResponse::Created().json(n))
+}
+
+async fn move_node(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    id: web::Path<i64>,
+    body: web::Json<MoveNode>,
+) -> Res {
+    let n = service::nodes::move_to(&ctx(&state, &user, o), *id, body.portal).await?;
+    Ok(HttpResponse::Ok().json(n))
 }
 
 async fn get_node(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {

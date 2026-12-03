@@ -1,7 +1,7 @@
 //! Client-side state of one desk, kept in sync via snapshots and change events.
 
 use leptos::prelude::*;
-use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node, Ref, Session};
+use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node, NodeKind, NodeStatus, Ref, Session};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,15 @@ pub struct DeskState {
     pub dragging: RwSignal<Option<i64>>,
     pub error: RwSignal<Option<String>>,
     pub deleted: RwSignal<bool>,
+    /// A node just created here: its editor selects the title for typing
+    pub fresh: RwSignal<Option<i64>>,
+    /// All desks of the user, with card counts (for portals)
+    pub desks: RwSignal<BTreeMap<i64, Desk>>,
+    desks_pending: StoredValue<bool>,
+    /// A short message for the user (not an error)
+    pub notice: RwSignal<Option<String>>,
+    /// The portal a dragged card would be moved through on release
+    pub drop_target: RwSignal<Option<i64>>,
 }
 
 impl DeskState {
@@ -43,7 +52,50 @@ impl DeskState {
             dragging: RwSignal::new(None),
             error: RwSignal::new(None),
             deleted: RwSignal::new(false),
+            fresh: RwSignal::new(None),
+            desks: RwSignal::new(BTreeMap::new()),
+            desks_pending: StoredValue::new(false),
+            notice: RwSignal::new(None),
+            drop_target: RwSignal::new(None),
         }
+    }
+
+    /// Reload the desk list soon (changes elsewhere come in bursts).
+    pub fn refresh_desks(&self) {
+        if self.desks_pending.get_value() {
+            return;
+        }
+        self.desks_pending.set_value(true);
+        let this = *self;
+        set_timeout(
+            move || {
+                this.desks_pending.set_value(false);
+                leptos::task::spawn_local(async move {
+                    if let Ok(list) = crate::api::desks().await {
+                        this.desks.set(list.into_iter().map(|d| (d.id, d)).collect());
+                    }
+                });
+            },
+            std::time::Duration::from_millis(300),
+        );
+    }
+
+    /// Done cards are hidden on this desk (portals never are).
+    pub fn hidden(&self, n: &Node) -> bool {
+        n.status == NodeStatus::Done
+            && n.kind != NodeKind::Portal
+            && self.desk.with(|d| d.as_ref().is_some_and(|d| d.hide_done))
+    }
+
+    /// Is this node shown? (unknown nodes are not)
+    pub fn visible(&self, id: i64) -> bool {
+        self.nodes
+            .with(|m| m.get(&id).map(|n| n.with(|n| !self.hidden(n))))
+            .unwrap_or(false)
+    }
+
+    pub fn show_notice(&self, msg: impl Into<String>) {
+        self.notice.set(Some(msg.into()));
     }
 
     pub fn node(&self, id: i64) -> Option<ArcRwSignal<Node>> {
@@ -187,6 +239,8 @@ impl DeskState {
 
     pub fn apply(&self, ev: ChangeEvent) {
         if ev.change.desk_id().is_some_and(|d| d != self.desk_id) {
+            // another desk changed: names and card counts shown on portals
+            self.refresh_desks();
             return;
         }
         match ev.change {

@@ -11,6 +11,7 @@ fn label(kind: RefKind) -> &'static str {
         RefKind::GithubPr => "PR",
         RefKind::Jira => "jira",
         RefKind::Url => "link",
+        RefKind::Card => "card",
     }
 }
 
@@ -18,6 +19,17 @@ fn label(kind: RefKind) -> &'static str {
 pub fn RefChip(r: Ref) -> impl IntoView {
     let class = format!("ref-chip ref-{}", r.kind);
     let title = r.title.clone().unwrap_or_else(|| r.url.clone());
+    if r.kind == RefKind::Card {
+        // another card: opens in nomd (`/node/<id>` finds its desk)
+        let text = r.title.clone().unwrap_or_else(|| r.key.clone());
+        return view! {
+            <a class=class href=r.url title=format!("{} {}", r.key, title)>
+                <span class="ref-kind">{label(r.kind)}</span>
+                {text}
+            </a>
+        }
+        .into_any();
+    }
     view! {
         // the URL was validated to be http(s) by the server
         <a class=class href=r.url target="_blank" rel="noopener noreferrer" title=title>
@@ -25,6 +37,7 @@ pub fn RefChip(r: Ref) -> impl IntoView {
             {r.key}
         </a>
     }
+    .into_any()
 }
 
 /// The references of a node, as shown on its card.

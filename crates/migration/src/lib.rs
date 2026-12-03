@@ -7,6 +7,7 @@ mod m0004_sessions;
 mod m0005_recap;
 mod m0006_last_message;
 mod m0007_session_seen;
+mod m0008_portals;
 
 pub struct Migrator;
 
@@ -21,6 +22,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0005_recap::Migration),
             Box::new(m0006_last_message::Migration),
             Box::new(m0007_session_seen::Migration),
+            Box::new(m0008_portals::Migration),
         ]
     }
 }

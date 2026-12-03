@@ -67,6 +67,26 @@ pub async fn get(db: &impl ConnectionTrait, id: i64) -> anyhow::Result<Option<us
     Ok(user::Entity::find_by_id(id).one(db).await?)
 }
 
+/// What happens to the connections of a card that moves to another desk.
+pub async fn move_links(db: &impl ConnectionTrait, id: i64) -> anyhow::Result<nomd_common::api::MoveLinks> {
+    Ok(get(db, id)
+        .await?
+        .and_then(|u| u.move_links.parse().ok())
+        .unwrap_or_default())
+}
+
+pub async fn set_move_links(
+    db: &impl ConnectionTrait,
+    id: i64,
+    v: nomd_common::api::MoveLinks,
+) -> anyhow::Result<()> {
+    let u = get(db, id).await?.ok_or_else(|| anyhow!("no such user"))?;
+    let mut am: user::ActiveModel = u.into();
+    am.move_links = Set(v.as_str().into());
+    am.update(db).await?;
+    Ok(())
+}
+
 fn hash_password(password: &str) -> anyhow::Result<String> {
     Argon2::default()
         .hash_password(password.as_bytes())

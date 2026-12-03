@@ -1,0 +1,160 @@
+mod common;
+
+use actix_web::{App, http::StatusCode, test};
+use nomd_common::api::*;
+use nomd_server::configure;
+use serde_json::{Value, json};
+
+macro_rules! app {
+    ($state:expr) => {
+        test::init_service(App::new().app_data($state.clone()).configure(configure)).await
+    };
+}
+
+fn auth(token: &str) -> (&'static str, String) {
+    ("authorization", format!("Bearer {token}"))
+}
+
+macro_rules! call {
+    ($app:expr, $method:ident, $tok:expr, $uri:expr, $body:expr) => {{
+        let req = test::TestRequest::$method().uri(&$uri).insert_header(auth($tok)).set_json($body).to_request();
+        test::call_service(&$app, req).await
+    }};
+}
+
+macro_rules! json_of {
+    ($app:expr, $method:ident, $tok:expr, $uri:expr, $body:expr) => {{
+        let req = test::TestRequest::$method().uri(&$uri).insert_header(auth($tok)).set_json($body).to_request();
+        test::call_and_read_body_json(&$app, req).await
+    }};
+}
+
+#[actix_web::test]
+async fn portals_and_moving() {
+    let (db, ta, tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+
+    let work: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let archive: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Archive"}));
+    let bobs: Desk = json_of!(app, post, &tb, "/api/desks", json!({"name": "Bob"}));
+    let nodes = |d: i64| format!("/api/desks/{d}/nodes");
+    let edges = |d: i64| format!("/api/desks/{d}/edges");
+
+    // portal validation
+    let r = call!(app, post, &ta, nodes(work.id), json!({"kind": "portal", "title": ""}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "no target");
+    let r = call!(app, post, &ta, nodes(work.id), json!({"kind": "portal", "title": "", "target_desk_id": work.id}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "own desk");
+    let r = call!(app, post, &ta, nodes(work.id), json!({"kind": "portal", "title": "", "target_desk_id": bobs.id}));
+    assert_eq!(r.status(), StatusCode::NOT_FOUND, "bob's desk");
+    let r = call!(app, post, &ta, nodes(work.id), json!({"kind": "task", "title": "x", "target_desk_id": archive.id}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "tasks have no target");
+    let portal: Node = json_of!(app, post, &ta, nodes(work.id), json!({"kind": "portal", "title": "", "target_desk_id": archive.id}));
+    assert_eq!((portal.kind, portal.title.as_str(), portal.target_desk_id), (NodeKind::Portal, "Archive", Some(archive.id)));
+    let r = call!(app, patch, &ta, format!("/api/nodes/{}", portal.id), json!({"kind": "task"}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "a portal stays a portal");
+
+    // x -> done -> y, plus a relation y ~ done
+    let mk = |t: &str| json!({"title": t});
+    let x: Node = json_of!(app, post, &ta, nodes(work.id), mk("x"));
+    let done: Node = json_of!(app, post, &ta, nodes(work.id), mk("done"));
+    let y: Node = json_of!(app, post, &ta, nodes(work.id), mk("y"));
+    for (f, t, k) in [(x.id, done.id, "depends_on"), (done.id, y.id, "depends_on"), (y.id, done.id, "relates_to")] {
+        assert_eq!(call!(app, post, &ta, edges(work.id), json!({"from": f, "to": t, "kind": k})).status(), StatusCode::CREATED);
+    }
+
+    // bob cannot move alice's cards, nor through alice's portal
+    let r = call!(app, post, &tb, format!("/api/nodes/{}/move", done.id), json!({"portal": portal.id}));
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    // only onto portals
+    let r = call!(app, post, &ta, format!("/api/nodes/{}/move", done.id), json!({"portal": x.id}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // default (portal): connections attach to the portal
+    let me: Me = json_of!(app, get, &ta, "/api/me", json!({}));
+    assert_eq!(me.move_links, MoveLinks::Portal);
+    let moved: Node = json_of!(app, post, &ta, format!("/api/nodes/{}/move", done.id), json!({"portal": portal.id}));
+    assert_eq!((moved.desk_id, moved.x, moved.y), (archive.id, done.x, done.y));
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", work.id), json!({}));
+    assert!(snap.nodes.iter().all(|n| n.id != done.id));
+    let mut got: Vec<(i64, i64, EdgeKind)> = snap.edges.iter().map(|e| (e.from, e.to, e.kind)).collect();
+    got.sort_by_key(|e| (e.0, e.1, e.2.as_str()));
+    let mut want = vec![
+        (x.id, portal.id, EdgeKind::DependsOn),
+        // portal -> y depends_on, and y ~ portal; nothing closes a cycle here
+        (portal.id, y.id, EdgeKind::DependsOn),
+        (y.id, portal.id, EdgeKind::RelatesTo),
+    ];
+    want.sort_by_key(|e| (e.0, e.1, e.2.as_str()));
+    assert_eq!(got, want);
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", archive.id), json!({}));
+    assert_eq!(snap.nodes.iter().map(|n| n.id).collect::<Vec<_>>(), vec![done.id]);
+    assert!(snap.edges.is_empty());
+
+    // desk list counts cards
+    let desks: Vec<Desk> = json_of!(app, get, &ta, "/api/desks", json!({}));
+    let count = |id: i64| desks.iter().find(|d| d.id == id).and_then(|d| d.cards);
+    assert_eq!((count(work.id), count(archive.id)), (Some(3), Some(1)));
+    assert_eq!(count(bobs.id), None, "only own desks");
+
+    // y depends on w: redirected, "y depends on the portal" would close a cycle
+    // (the portal depends on y), so it becomes a relation, which already exists
+    let w: Node = json_of!(app, post, &ta, nodes(work.id), mk("w"));
+    assert_eq!(call!(app, post, &ta, edges(work.id), json!({"from": y.id, "to": w.id})).status(), StatusCode::CREATED);
+    let _: Node = json_of!(app, post, &ta, format!("/api/nodes/{}/move", w.id), json!({"portal": portal.id}));
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", work.id), json!({}));
+    let around_y: Vec<_> = snap.edges.iter().filter(|e| e.from == y.id || e.to == y.id).map(|e| (e.from, e.to, e.kind)).collect();
+    assert_eq!(around_y.len(), 2, "{around_y:?}");
+    assert!(!snap.edges.iter().any(|e| (e.from, e.to, e.kind) == (y.id, portal.id, EdgeKind::DependsOn)));
+
+    // "both": a portal back on Archive gets the connection there, and card links on both sides
+    let me: Me = json_of!(app, patch, &ta, "/api/me", json!({"move_links": "both"}));
+    assert_eq!(me.move_links, MoveLinks::Both);
+    let back: Node = json_of!(app, post, &ta, nodes(archive.id), json!({"kind": "portal", "title": "", "target_desk_id": work.id}));
+    let z: Node = json_of!(app, post, &ta, nodes(work.id), mk("z"));
+    assert_eq!(call!(app, post, &ta, edges(work.id), json!({"from": z.id, "to": x.id})).status(), StatusCode::CREATED);
+    let _: Node = json_of!(app, post, &ta, format!("/api/nodes/{}/move", z.id), json!({"portal": portal.id}));
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", archive.id), json!({}));
+    assert!(snap.edges.iter().any(|e| (e.from, e.to) == (z.id, back.id)), "z depends on the portal back to Work");
+    let links: Vec<(&str, Option<&str>)> = snap.refs.iter().filter(|r| r.node_id == z.id).map(|r| (r.key.as_str(), r.title.as_deref())).collect();
+    assert_eq!(links, vec![(format!("#{}", x.id).as_str(), Some("x (Work)"))]);
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", work.id), json!({}));
+    assert!(snap.edges.iter().any(|e| (e.from, e.to) == (portal.id, x.id)), "the portal depends on x");
+    let r = snap.refs.iter().find(|r| r.node_id == x.id).expect("x links to z");
+    assert_eq!((r.kind, r.url.clone(), r.title.as_deref()), (RefKind::Card, format!("/node/{}", z.id), Some("z (Archive)")));
+
+    // a session already on the target desk cannot move there
+    let created: Value = json_of!(app, post, &ta, "/api/tokens", json!({"name": "m", "machine": "laptop"}));
+    let mt = created["secret"].as_str().unwrap().to_string();
+    let s: Session = json_of!(app, post, &mt, "/api/sessions/report", json!({"agent": "claude", "external_id": "s"}));
+    let sw: Node = json_of!(app, post, &ta, nodes(work.id), json!({"kind": "session", "title": "", "session_id": s.id}));
+    let _: Node = json_of!(app, post, &ta, nodes(archive.id), json!({"kind": "session", "title": "", "session_id": s.id}));
+    let r = call!(app, post, &ta, format!("/api/nodes/{}/move", sw.id), json!({"portal": portal.id}));
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    // portals do not move
+    let r = call!(app, post, &ta, format!("/api/nodes/{}/move", portal.id), json!({"portal": portal.id}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // card links by hand: #id, own cards only, not itself
+    let r: Ref = json_of!(app, post, &ta, format!("/api/nodes/{}/refs", y.id), json!({"url": format!("#{}", done.id)}));
+    assert_eq!((r.kind, r.title.as_deref()), (RefKind::Card, Some("done (Archive)")));
+    let r = call!(app, post, &ta, format!("/api/nodes/{}/refs", y.id), json!({"url": format!("#{}", y.id)}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let bn: Node = json_of!(app, post, &tb, nodes(bobs.id), mk("bob's"));
+    let r = call!(app, post, &ta, format!("/api/nodes/{}/refs", y.id), json!({"url": format!("#{}", bn.id)}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // hide done is a desk setting; renaming still needs the version
+    let d: Desk = json_of!(app, patch, &ta, format!("/api/desks/{}", work.id), json!({"hide_done": true}));
+    assert!(d.hide_done);
+    let r = call!(app, patch, &ta, format!("/api/desks/{}", work.id), json!({"name": "Work!"}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let d: Desk = json_of!(app, patch, &ta, format!("/api/desks/{}", work.id), json!({"name": "Work!", "version": d.version}));
+    assert!(d.hide_done && d.name == "Work!");
+
+    // deleting a desk removes the portals leading to it
+    assert_eq!(call!(app, delete, &ta, format!("/api/desks/{}", archive.id), json!({})).status(), StatusCode::NO_CONTENT);
+    let r = call!(app, get, &ta, format!("/api/nodes/{}", portal.id), json!({}));
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+}

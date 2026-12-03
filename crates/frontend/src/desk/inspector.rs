@@ -10,9 +10,13 @@ pub fn Inspector(state: DeskState) -> impl IntoView {
     // only re-create the editor when the selection changes, not on every node update
     move || match state.selection.get() {
         Selection::None | Selection::Sessions => None,
-        Selection::Node(id) => state
-            .node(id)
-            .map(|node| view! { <NodeEditor state node=RwSignal::from(node) /> }.into_any()),
+        Selection::Node(id) => state.node(id).map(|node| {
+            let node = RwSignal::from(node);
+            match node.with_untracked(|n| n.target_desk_id) {
+                Some(desk) => view! { <PortalPanel state node desk /> }.into_any(),
+                None => view! { <NodeEditor state node /> }.into_any(),
+            }
+        }),
         Selection::Edge(id) => Some(view! { <EdgePanel state id /> }.into_any()),
     }
 }
@@ -28,6 +32,20 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let kind = RwSignal::new(initial.kind);
     let color = RwSignal::new(initial.color.clone().unwrap_or_default());
     let dirty = RwSignal::new(false);
+    // a node just created on the canvas: select its title, ready to be typed over
+    let title_ref = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(input) = title_ref.get()
+            && state.fresh.get_untracked() == Some(id)
+        {
+            state.fresh.set(None);
+            // after the value is in (it is set reactively, which clears a selection)
+            request_animation_frame(move || {
+                let _ = input.focus();
+                input.select();
+            });
+        }
+    });
     let saving = RwSignal::new(false);
 
     let reset = move |n: &Node| {
@@ -127,6 +145,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                     <input
                         type="text"
                         class="title"
+                        node_ref=title_ref
                         prop:value=title
                         on:input=move |ev| {
                             title.set(event_target_value(&ev));
@@ -268,5 +287,45 @@ fn EdgePanel(state: DeskState, id: i64) -> impl IntoView {
                 </aside>
             }
         })
+    }
+}
+
+/// A desk link (portal) is selected.
+#[component]
+fn PortalPanel(state: DeskState, node: RwSignal<Node>, desk: i64) -> impl IntoView {
+    let id = node.with_untracked(|n| n.id);
+    let name = move || {
+        state
+            .desks
+            .with(|m| m.get(&desk).map(|d| d.name.clone()))
+            .unwrap_or_else(|| node.with(|n| n.title.clone()))
+    };
+    let cards = move || state.desks.with(|m| m.get(&desk).and_then(|d| d.cards)).unwrap_or(0);
+    let remove = move |_| {
+        spawn_local(async move {
+            match api::delete_node(id).await {
+                Ok(()) => state.remove_node(id),
+                Err(e) => state.show_error(e.to_string()),
+            }
+        });
+    };
+    view! {
+        <aside class="inspector">
+            <div class="portal-panel">
+                <span class="field-label">"Desk link"</span>
+                <h3>"⇢ " {name}</h3>
+                <p class="muted small">
+                    {move || format!("{} cards. ", cards())}
+                    "Drop a card on this link to move it to that desk; its connections follow the choice in Settings."
+                </p>
+                <div class="row">
+                    <a class="button" href=format!("/desk/{desk}")>"Open desk"</a>
+                    <span class="spacer"></span>
+                    <button type="button" class="danger small" title="Removes only the link, not the desk" on:click=remove>
+                        "Remove link"
+                    </button>
+                </div>
+            </div>
+        </aside>
     }
 }

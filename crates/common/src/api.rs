@@ -13,6 +13,15 @@ pub struct LoginRequest {
 pub struct Me {
     pub id: i64,
     pub username: String,
+    #[serde(default)]
+    pub move_links: MoveLinks,
+}
+
+/// User settings that can be changed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UpdateMe {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_links: Option<MoveLinks>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -31,6 +40,12 @@ pub struct Desk {
     pub id: i64,
     pub name: String,
     pub version: i64,
+    /// View setting: done cards are not shown
+    #[serde(default)]
+    pub hide_done: bool,
+    /// Number of cards on the desk (only in desk lists)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cards: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -38,10 +53,15 @@ pub struct NewDesk {
     pub name: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Partial update. A rename needs `version` (409 if the desk changed meanwhile).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct UpdateDesk {
-    pub name: String,
-    pub version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_done: Option<bool>,
 }
 
 // ---------------------------------------------------------------- nodes
@@ -82,7 +102,24 @@ macro_rules! string_enum {
     };
 }
 
-string_enum!(NodeKind { Task = "task", Note = "note", Session = "session" } default Task);
+string_enum!(NodeKind {
+    Task = "task",
+    Note = "note",
+    Session = "session",
+    /// Stands for another desk: cards dropped on it move there
+    Portal = "portal",
+} default Task);
+
+string_enum!(
+    /// What happens to the connections of a card that moves to another desk.
+    MoveLinks {
+        /// They attach to the portal the card was dropped on
+        Portal = "portal",
+        /// They become card-link references on both cards
+        Reference = "reference",
+        Both = "both",
+    } default Portal
+);
 string_enum!(NodeStatus { Todo = "todo", Doing = "doing", Blocked = "blocked", Done = "done" } default Todo);
 string_enum!(
     /// `DependsOn`: `from` depends on `to`.
@@ -92,6 +129,8 @@ string_enum!(
 pub const DEFAULT_NODE_W: f64 = 220.0;
 pub const DEFAULT_NODE_H: f64 = 96.0;
 pub const SESSION_NODE_H: f64 = 172.0;
+pub const PORTAL_NODE_W: f64 = 180.0;
+pub const PORTAL_NODE_H: f64 = 84.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
@@ -109,6 +148,9 @@ pub struct Node {
     /// For session nodes: the linked coding-assistant session
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<i64>,
+    /// For portals: the desk they lead to
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_desk_id: Option<i64>,
     pub version: i64,
 }
 
@@ -130,6 +172,15 @@ pub struct NewNode {
     /// Creates a session node (kind must be `session`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<i64>,
+    /// Creates a portal to this desk (kind must be `portal`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_desk_id: Option<i64>,
+}
+
+/// Move a card to another desk by dropping it on a portal.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MoveNode {
+    pub portal: i64,
 }
 
 /// Partial update. When `version` is given, the update fails with 409 if the
@@ -249,6 +300,8 @@ string_enum!(RefKind {
     GithubPr = "github_pr",
     Jira = "jira",
     Url = "url",
+    /// Another nomd card (`#<id>`)
+    Card = "card",
 } default Url);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

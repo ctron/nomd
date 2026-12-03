@@ -8,6 +8,7 @@ pub struct Model {
     pub user_id: i64,
     pub name: String,
     pub version: i64,
+    pub hide_done: bool,
     pub created_at: ChronoDateTimeUtc,
 }
 

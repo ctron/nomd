@@ -7,7 +7,7 @@ use actix_web::{
 };
 use nomd_common::{
     CSRF_HEADER, CSRF_VALUE,
-    api::{LoginRequest, MachineLogin, Me},
+    api::{LoginRequest, MachineLogin, Me, UpdateMe},
 };
 use std::{future::Future, pin::Pin};
 
@@ -17,7 +17,8 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
     cfg.route("/auth/login", web::post().to(login))
         .route("/auth/logout", web::post().to(logout))
         .route("/auth/machine-login", web::post().to(machine_login))
-        .route("/me", web::get().to(me));
+        .route("/me", web::get().to(me))
+        .route("/me", web::patch().to(update_me));
 }
 
 /// How the request was authenticated.
@@ -112,6 +113,7 @@ async fn login(
     tracing::info!(user = %user.username, "login");
     Ok(HttpResponse::Ok().json(Me {
         id: user.id,
+        move_links: user.move_links.parse().unwrap_or_default(),
         username: user.username,
     }))
 }
@@ -130,8 +132,20 @@ async fn me(user: AuthUser, state: web::Data<AppState>) -> Result<HttpResponse, 
         .ok_or(ApiError::Unauthorized)?;
     Ok(HttpResponse::Ok().json(Me {
         id: u.id,
+        move_links: u.move_links.parse().unwrap_or_default(),
         username: u.username,
     }))
+}
+
+async fn update_me(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    body: web::Json<UpdateMe>,
+) -> Result<HttpResponse, ApiError> {
+    if let Some(v) = body.move_links {
+        service::users::set_move_links(&state.db, user.user_id, v).await?;
+    }
+    me(user, state).await
 }
 
 /// Used by `nomd login`: credentials in, machine token out.

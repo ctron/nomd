@@ -11,11 +11,15 @@ pub struct ParsedRef {
     pub url: String,
 }
 
-/// Parse user input: a URL, or the short form `owner/repo#123` for GitHub.
+/// Parse user input: a URL, the short form `owner/repo#123` for GitHub, or
+/// `#123` for another nomd card.
 pub fn parse(input: &str) -> Result<ParsedRef, String> {
     let input = input.trim();
     if input.is_empty() {
         return Err("empty reference".into());
+    }
+    if let Some(id) = card_id(input) {
+        return Ok(card(id));
     }
     if let Some(r) = parse_github_short(input) {
         return Ok(r);
@@ -89,6 +93,19 @@ pub fn parse(input: &str) -> Result<ParsedRef, String> {
     Ok(ParsedRef { kind: RefKind::Url, key, url })
 }
 
+/// `#123`: the id of a card.
+pub fn card_id(input: &str) -> Option<i64> {
+    let id = input.strip_prefix('#')?;
+    (!id.is_empty() && id.len() <= 18 && id.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| id.parse().ok())
+        .flatten()
+}
+
+/// A reference to another card; `/node/<id>` finds it on whatever desk it is.
+pub fn card(id: i64) -> ParsedRef {
+    ParsedRef { kind: RefKind::Card, key: format!("#{id}"), url: format!("/node/{id}") }
+}
+
 fn parse_github_short(input: &str) -> Option<ParsedRef> {
     let (repo_path, number) = input.split_once('#')?;
     let (owner, repo) = repo_path.split_once('/')?;
@@ -122,6 +139,15 @@ mod tests {
 
     fn p(s: &str) -> ParsedRef {
         parse(s).unwrap()
+    }
+
+    #[test]
+    fn cards() {
+        let r = p(" #42 ");
+        assert_eq!((r.kind, r.key.as_str(), r.url.as_str()), (RefKind::Card, "#42", "/node/42"));
+        assert!(parse("#").is_err());
+        assert!(parse("#4x").is_err());
+        assert_eq!(p("owner/repo#4").kind, RefKind::GithubIssue);
     }
 
     #[test]

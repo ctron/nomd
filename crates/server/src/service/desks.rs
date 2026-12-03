@@ -2,17 +2,20 @@ use super::Ctx;
 use crate::error::ApiError;
 use chrono::Utc;
 use nomd_common::api::{Change, Desk, DeskSnapshot, NewDesk, UpdateDesk};
-use nomd_entity::desk;
+use nomd_entity::{desk, node};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set,
+    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     sea_query::{Expr, ExprTrait},
 };
+use std::collections::HashMap;
 
 pub fn to_api(d: desk::Model) -> Desk {
     Desk {
         id: d.id,
         name: d.name,
         version: d.version,
+        hide_done: d.hide_done,
+        cards: None,
     }
 }
 
@@ -33,14 +36,31 @@ pub async fn owned(ctx: &Ctx<'_>, id: i64) -> Result<desk::Model, ApiError> {
         .ok_or(ApiError::NotFound)
 }
 
+/// The user's desks with the number of cards on each.
 pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Desk>, ApiError> {
-    Ok(desk::Entity::find()
+    let desks = desk::Entity::find()
         .filter(desk::Column::UserId.eq(ctx.user_id))
         .order_by_asc(desk::Column::Name)
         .all(ctx.db)
+        .await?;
+    let ids: Vec<i64> = desks.iter().map(|d| d.id).collect();
+    let counts: HashMap<i64, i64> = node::Entity::find()
+        .select_only()
+        .column(node::Column::DeskId)
+        .column_as(node::Column::Id.count(), "cards")
+        .filter(node::Column::DeskId.is_in(ids))
+        .group_by(node::Column::DeskId)
+        .into_tuple::<(i64, i64)>()
+        .all(ctx.db)
         .await?
         .into_iter()
-        .map(to_api)
+        .collect();
+    Ok(desks
+        .into_iter()
+        .map(|d| {
+            let cards = u64::try_from(counts.get(&d.id).copied().unwrap_or(0)).unwrap_or(0);
+            Desk { cards: Some(cards), ..to_api(d) }
+        })
         .collect())
 }
 
@@ -60,17 +80,31 @@ pub async fn create(ctx: &Ctx<'_>, new: NewDesk) -> Result<Desk, ApiError> {
 }
 
 pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateDesk) -> Result<Desk, ApiError> {
-    let name = valid_name(&upd.name)?;
     owned(ctx, id).await?;
-    let res = desk::Entity::update_many()
-        .col_expr(desk::Column::Name, Expr::value(name))
-        .col_expr(desk::Column::Version, Expr::col(desk::Column::Version).add(1))
-        .filter(desk::Column::Id.eq(id))
-        .filter(desk::Column::Version.eq(upd.version))
-        .exec(ctx.db)
-        .await?;
-    if res.rows_affected == 0 {
-        return Err(ApiError::Conflict("desk was changed meanwhile".into()));
+    if let Some(name) = upd.name {
+        let name = valid_name(&name)?;
+        let version = upd
+            .version
+            .ok_or_else(|| ApiError::BadRequest("renaming needs the desk's version".into()))?;
+        let res = desk::Entity::update_many()
+            .col_expr(desk::Column::Name, Expr::value(name))
+            .col_expr(desk::Column::Version, Expr::col(desk::Column::Version).add(1))
+            .filter(desk::Column::Id.eq(id))
+            .filter(desk::Column::Version.eq(version))
+            .exec(ctx.db)
+            .await?;
+        if res.rows_affected == 0 {
+            return Err(ApiError::Conflict("desk was changed meanwhile".into()));
+        }
+    }
+    // a view setting: last write wins, no version check
+    if let Some(hide) = upd.hide_done {
+        desk::Entity::update_many()
+            .col_expr(desk::Column::HideDone, Expr::value(hide))
+            .col_expr(desk::Column::Version, Expr::col(desk::Column::Version).add(1))
+            .filter(desk::Column::Id.eq(id))
+            .exec(ctx.db)
+            .await?;
     }
     let d = to_api(owned(ctx, id).await?);
     ctx.publish(Change::Desk(d.clone()));
@@ -79,7 +113,15 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateDesk) -> Result<Desk, Api
 
 pub async fn delete(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
     owned(ctx, id).await?;
+    // portals on other desks leading here go with it (ON DELETE CASCADE)
+    let portals = node::Entity::find()
+        .filter(node::Column::TargetDeskId.eq(id))
+        .all(ctx.db)
+        .await?;
     desk::Entity::delete_by_id(id).exec(ctx.db).await?;
+    for p in portals {
+        ctx.publish(Change::NodeDeleted { id: p.id, desk_id: p.desk_id });
+    }
     ctx.publish(Change::DeskDeleted { id });
     Ok(())
 }
