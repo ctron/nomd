@@ -9,6 +9,8 @@ pub struct Model {
     pub from_node: i64,
     pub to_node: i64,
     pub kind: String,
+    /// created by moving a card (towards a portal); cleaned up when the cards meet again
+    pub via_move: bool,
     pub created_at: ChronoDateTimeUtc,
 }
 

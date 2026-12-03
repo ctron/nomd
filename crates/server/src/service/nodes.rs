@@ -8,7 +8,8 @@ use nomd_common::{
     },
     desk::creates_cycle,
 };
-use nomd_entity::{desk, edge, node};
+use nomd_entity::{desk, edge, moved_link, node, reference};
+use std::collections::{HashMap, HashSet};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, Condition, EntityTrait, QueryFilter, QueryOrder,
     Set, TransactionTrait,
@@ -259,12 +260,13 @@ pub async fn delete(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
 
 /// Add an edge while moving a card: skipped when it would connect a node to
 /// itself or already exists; a dependency that would close a cycle is kept
-/// as a plain relation.
+/// as a plain relation. `via_move` marks stand-ins towards portals.
 async fn add_edge(
     db: &impl ConnectionTrait,
     desk_id: i64,
     (from, to, kind): (i64, i64, EdgeKind),
     existing: &mut Vec<Edge>,
+    via_move: bool,
 ) -> Result<Option<Edge>, ApiError> {
     if from == to {
         return Ok(None);
@@ -282,6 +284,7 @@ async fn add_edge(
         from_node: Set(from),
         to_node: Set(to),
         kind: Set(kind.as_str().into()),
+        via_move: Set(via_move),
         created_at: Set(Utc::now()),
         ..Default::default()
     }
@@ -340,36 +343,144 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, portal_id: i64) -> Result<Node, Api
         .filter(|e| e.from != id && e.to != id)
         .collect();
     let mut target_edges = super::edges::list(&txn, target).await?;
-    // a portal back to where the card came from
-    let back = node::Entity::find()
-        .filter(node::Column::DeskId.eq(target))
-        .filter(node::Column::TargetDeskId.eq(source))
-        .order_by_asc(node::Column::Id)
-        .one(&txn)
-        .await?;
+    // portals: those on the source desk (id -> where to), and the first one on
+    // the target desk leading to each desk (where to -> id)
+    let portals = |desk: i64| {
+        node::Entity::find()
+            .filter(node::Column::DeskId.eq(desk))
+            .filter(node::Column::TargetDeskId.is_not_null())
+            .order_by_asc(node::Column::Id)
+            .all(&txn)
+    };
+    let source_portals: HashMap<i64, i64> =
+        portals(source).await?.into_iter().filter_map(|p| Some((p.id, p.target_desk_id?))).collect();
+    let mut target_portals: HashMap<i64, i64> = HashMap::new();
+    for p in portals(target).await? {
+        if let Some(to) = p.target_desk_id {
+            target_portals.entry(to).or_insert(p.id);
+        }
+    }
+    let back = target_portals.get(&source).copied();
 
     let mut new_edges = Vec::new();
-    let mut new_refs: Vec<nomd_entity::reference::Model> = Vec::new();
+    let mut gone_edges: Vec<(i64, i64)> = mine.iter().map(|e| (e.id, source)).collect();
+    let mut new_refs: Vec<reference::Model> = Vec::new();
+    let mut gone_refs: Vec<reference::Model> = Vec::new();
+
+    // 1. cards this one was connected to before an earlier move, and which are
+    // on the target desk: the connection comes back, its stand-ins go
+    let remembered = links_of(&txn, id).await?;
+    let partners: HashMap<i64, i64> = node::Entity::find()
+        .filter(node::Column::Id.is_in(remembered.iter().map(|l| partner(l, id))))
+        .all(&txn)
+        .await?
+        .into_iter()
+        .map(|n| (n.id, n.desk_id))
+        .collect();
+    let mut reunited = HashSet::new();
+    for l in &remembered {
+        let other = partner(l, id);
+        if partners.get(&other) != Some(&target) {
+            continue;
+        }
+        let kind: EdgeKind = l.kind.parse().unwrap_or_default();
+        new_edges.extend(add_edge(&txn, target, (l.from_node, l.to_node, kind), &mut target_edges, false).await?);
+        let refs = [l.from_ref, l.to_ref].into_iter().flatten();
+        gone_refs.extend(reference::Entity::find().filter(reference::Column::Id.is_in(refs)).all(&txn).await?);
+        moved_link::Entity::delete_by_id(l.id).exec(&txn).await?;
+        reunited.insert(other);
+    }
+    reference::Entity::delete_many()
+        .filter(reference::Column::Id.is_in(gone_refs.iter().map(|r| r.id)))
+        .exec(&txn)
+        .await?;
+
+    // 2. the card's connections on the source desk
     for e in &mine {
         let outgoing = e.from_node == id;
         let other = if outgoing { e.to_node } else { e.from_node };
-        if other == portal_id {
-            continue;
-        }
         let kind: EdgeKind = e.kind.parse().unwrap_or_default();
         let ends = |a: i64, b: i64| if outgoing { (a, b, kind) } else { (b, a, kind) };
+        if other == portal_id {
+            // stood for cards on the target desk: reunited above
+            continue;
+        }
+        if let Some(to) = source_portals.get(&other) {
+            // stood for cards on a third desk: use the target's portal there
+            if *to != target
+                && let Some(p) = target_portals.get(to)
+            {
+                new_edges.extend(add_edge(&txn, target, ends(id, *p), &mut target_edges, true).await?);
+            }
+            continue;
+        }
         if to_portal {
-            new_edges.extend(add_edge(&txn, source, ends(portal_id, other), &mut source_edges).await?);
-            if let Some(back) = &back {
-                new_edges.extend(add_edge(&txn, target, ends(id, back.id), &mut target_edges).await?);
+            new_edges.extend(add_edge(&txn, source, ends(portal_id, other), &mut source_edges, true).await?);
+            if let Some(back) = back {
+                new_edges.extend(add_edge(&txn, target, ends(id, back), &mut target_edges, true).await?);
             }
         }
+        let (mut here, mut there) = (None, None);
         if to_refs && let Some(o) = node::Entity::find_by_id(other).one(&txn).await? {
-            let here = format!("{} ({})", o.title, source_desk.name);
-            let there = format!("{} ({})", n.title, target_desk.name);
-            new_refs.extend(super::refs::insert_card_link(&txn, id, other, here).await?);
-            new_refs.extend(super::refs::insert_card_link(&txn, other, id, there).await?);
+            let title_here = format!("{} ({})", o.title, source_desk.name);
+            let title_there = format!("{} ({})", n.title, target_desk.name);
+            here = super::refs::insert_card_link(&txn, id, other, title_here).await?;
+            there = super::refs::insert_card_link(&txn, other, id, title_there).await?;
         }
+        // remembered, so the connection comes back when the cards meet again
+        let ref_of = |node: i64| [&here, &there].into_iter().flatten().find(|r| r.node_id == node).map(|r| r.id);
+        let (from, to, _) = ends(id, other);
+        let known = moved_link::Entity::find()
+            .filter(moved_link::Column::FromNode.eq(from))
+            .filter(moved_link::Column::ToNode.eq(to))
+            .one(&txn)
+            .await?;
+        if known.is_none() {
+            moved_link::ActiveModel {
+                from_node: Set(from),
+                to_node: Set(to),
+                kind: Set(e.kind.clone()),
+                from_ref: Set(ref_of(from)),
+                to_ref: Set(ref_of(to)),
+                ..Default::default()
+            }
+            .insert(&txn)
+            .await?;
+        }
+        new_refs.extend(here.into_iter().chain(there));
+    }
+
+    // 3. stand-ins on the target desk for connections that came back: from
+    // the reunited cards to portals leading to the source desk, unless they
+    // still stand for another card there
+    let to_source: Vec<i64> = target_portals_to(&txn, target, source).await?;
+    for other in reunited {
+        let still = links_of(&txn, other).await?;
+        let mut on_source = false;
+        for l in &still {
+            if node::Entity::find_by_id(partner(l, other)).one(&txn).await?.is_some_and(|p| p.desk_id == source && p.id != id) {
+                on_source = true;
+                break;
+            }
+        }
+        if on_source {
+            continue;
+        }
+        let stale = edge::Entity::find()
+            .filter(edge::Column::DeskId.eq(target))
+            .filter(edge::Column::ViaMove.eq(true))
+            .filter(
+                Condition::any()
+                    .add(Condition::all().add(edge::Column::FromNode.eq(other)).add(edge::Column::ToNode.is_in(to_source.clone())))
+                    .add(Condition::all().add(edge::Column::ToNode.eq(other)).add(edge::Column::FromNode.is_in(to_source.clone()))),
+            )
+            .all(&txn)
+            .await?;
+        edge::Entity::delete_many()
+            .filter(edge::Column::Id.is_in(stale.iter().map(|e| e.id)))
+            .exec(&txn)
+            .await?;
+        gone_edges.extend(stale.iter().map(|e| (e.id, target)));
     }
     edge::Entity::delete_many()
         .filter(edge::Column::Id.is_in(mine.iter().map(|e| e.id)))
@@ -383,8 +494,11 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, portal_id: i64) -> Result<Node, Api
     let moved_refs = super::refs::of_node(&txn, id, target).await?;
     txn.commit().await?;
 
-    for e in &mine {
-        ctx.publish(Change::EdgeDeleted { id: e.id, desk_id: source });
+    for (id, desk_id) in gone_edges {
+        ctx.publish(Change::EdgeDeleted { id, desk_id });
+    }
+    for r in gone_refs.into_iter().filter(|r| r.node_id != id) {
+        ctx.publish(Change::RefDeleted { id: r.id, node_id: r.node_id, desk_id: target });
     }
     ctx.publish(Change::NodeDeleted { id, desk_id: source });
     ctx.publish(Change::Node(moved.clone()));
@@ -399,4 +513,28 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, portal_id: i64) -> Result<Node, Api
         ctx.publish(Change::Ref(super::refs::to_api(r, source)?));
     }
     Ok(moved)
+}
+
+/// The other card of a remembered connection.
+fn partner(l: &moved_link::Model, id: i64) -> i64 {
+    if l.from_node == id { l.to_node } else { l.from_node }
+}
+
+async fn links_of(db: &impl ConnectionTrait, id: i64) -> Result<Vec<moved_link::Model>, ApiError> {
+    Ok(moved_link::Entity::find()
+        .filter(Condition::any().add(moved_link::Column::FromNode.eq(id)).add(moved_link::Column::ToNode.eq(id)))
+        .all(db)
+        .await?)
+}
+
+/// The portals on `desk` leading to `to`.
+async fn target_portals_to(db: &impl ConnectionTrait, desk: i64, to: i64) -> Result<Vec<i64>, ApiError> {
+    Ok(node::Entity::find()
+        .filter(node::Column::DeskId.eq(desk))
+        .filter(node::Column::TargetDeskId.eq(to))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|p| p.id)
+        .collect())
 }

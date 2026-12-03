@@ -29,6 +29,7 @@ Open http://localhost:8080.
 - **+ Desk link** adds a card that stands for another desk (e.g. an *Archive*). Drop a card on it to
   move the card there; double-click it to open that desk. Connections to cards that stay behind
   attach to the desk link, or become card links (`#12`) on both cards, or both (see **Settings**).
+  When the cards meet again on one desk, their connection comes back and those stand-ins go.
 - Every open tab is updated live; concurrent edits of the same node are detected (no silent overwrite).
 
 ## Coding-agent sessions

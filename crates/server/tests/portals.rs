@@ -170,3 +170,92 @@ async fn portals_and_moving() {
     let r = call!(app, get, &ta, format!("/api/nodes/{}", portal.id), json!({}));
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
 }
+
+/// Edges of a desk as (from title, kind, to title), sorted.
+macro_rules! edge_names {
+    ($app:expr, $tok:expr, $desk:expr) => {{
+        let snap: DeskSnapshot = json_of!($app, get, $tok, format!("/api/desks/{}/snapshot", $desk), json!({}));
+        let title = |id: i64| snap.nodes.iter().find(|n| n.id == id).map(|n| n.title.clone()).unwrap_or_else(|| format!("?{id}"));
+        let mut v: Vec<(String, String, String)> = snap.edges.iter().map(|e| (title(e.from), e.kind.to_string(), title(e.to))).collect();
+        v.sort();
+        v
+    }};
+}
+
+fn names(v: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
+    let mut v: Vec<_> = v.iter().map(|(a, k, b)| (a.to_string(), k.to_string(), b.to_string())).collect();
+    v.sort();
+    v
+}
+
+#[actix_web::test]
+async fn connections_come_back_when_cards_meet_again() {
+    let (db, ta, _tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+    let nodes = |d: i64| format!("/api/desks/{d}/nodes");
+    let edges = |d: i64| format!("/api/desks/{d}/edges");
+    let mv = |n: i64| format!("/api/nodes/{n}/move");
+
+    let work: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let archive: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Archive"}));
+    let old: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Old"}));
+    let portal = |d: &Desk, to: &Desk| json!({"kind": "portal", "title": "", "target_desk_id": to.id, "x": 0, "y": d.id * 7});
+    let to_archive: Node = json_of!(app, post, &ta, nodes(work.id), portal(&work, &archive));
+    let back: Node = json_of!(app, post, &ta, nodes(archive.id), portal(&archive, &work));
+    let mk = |t: &str| json!({"title": t});
+    let a: Node = json_of!(app, post, &ta, nodes(work.id), mk("a"));
+    let b: Node = json_of!(app, post, &ta, nodes(work.id), mk("b"));
+    let c: Node = json_of!(app, post, &ta, nodes(work.id), mk("c"));
+    for (f, t, k) in [(a.id, b.id, "depends_on"), (c.id, b.id, "relates_to")] {
+        assert_eq!(call!(app, post, &ta, edges(work.id), json!({"from": f, "to": t, "kind": k})).status(), StatusCode::CREATED);
+    }
+
+    // a leaves: its connection goes through the desk links on both sides
+    let _: Node = json_of!(app, post, &ta, mv(a.id), json!({"portal": to_archive.id}));
+    assert_eq!(edge_names!(app, &ta, work.id), names(&[("Archive", "depends_on", "b"), ("c", "relates_to", "b")]));
+    assert_eq!(edge_names!(app, &ta, archive.id), names(&[("a", "depends_on", "Work")]));
+
+    // b follows: a and b are connected again, the stand-ins are gone
+    let _: Node = json_of!(app, post, &ta, mv(b.id), json!({"portal": to_archive.id}));
+    assert_eq!(edge_names!(app, &ta, archive.id), names(&[("a", "depends_on", "b"), ("Work", "relates_to", "b")]));
+    assert_eq!(edge_names!(app, &ta, work.id), names(&[("c", "relates_to", "Archive")]));
+
+    // and back again: b returns to c; a connection to the desk link drawn by
+    // hand is not a stand-in and stays
+    assert_eq!(call!(app, post, &ta, edges(work.id), json!({"from": c.id, "to": to_archive.id, "kind": "depends_on"})).status(), StatusCode::CREATED);
+    let _: Node = json_of!(app, post, &ta, mv(b.id), json!({"portal": back.id}));
+    assert_eq!(
+        edge_names!(app, &ta, work.id),
+        names(&[("Archive", "depends_on", "b"), ("c", "relates_to", "b"), ("c", "depends_on", "Archive")])
+    );
+    assert_eq!(edge_names!(app, &ta, archive.id), names(&[("a", "depends_on", "Work")]));
+
+    // with card links: they go away when the cards meet again
+    let _: Me = json_of!(app, patch, &ta, "/api/me", json!({"move_links": "reference"}));
+    let _: Node = json_of!(app, post, &ta, mv(c.id), json!({"portal": to_archive.id}));
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", archive.id), json!({}));
+    assert_eq!(snap.refs.iter().filter(|r| r.node_id == c.id && r.kind == RefKind::Card).count(), 1);
+    let _: Node = json_of!(app, post, &ta, mv(b.id), json!({"portal": to_archive.id}));
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", archive.id), json!({}));
+    assert!(snap.refs.iter().all(|r| r.kind != RefKind::Card), "{:?}", snap.refs);
+    assert_eq!(edge_names!(app, &ta, archive.id), names(&[("a", "depends_on", "b"), ("c", "relates_to", "b")]));
+    assert_eq!(edge_names!(app, &ta, work.id), vec![]);
+
+    // a third desk: a card connected (through a desk link) to a card on Old
+    // keeps that through Archive's link to Old, never a link-to-link arrow
+    let _: Me = json_of!(app, patch, &ta, "/api/me", json!({"move_links": "portal"}));
+    let w_old: Node = json_of!(app, post, &ta, nodes(work.id), portal(&work, &old));
+    let a_old: Node = json_of!(app, post, &ta, nodes(archive.id), portal(&archive, &old));
+    let d: Node = json_of!(app, post, &ta, nodes(work.id), mk("d"));
+    let e: Node = json_of!(app, post, &ta, nodes(work.id), mk("e"));
+    assert_eq!(call!(app, post, &ta, edges(work.id), json!({"from": d.id, "to": e.id, "kind": "depends_on"})).status(), StatusCode::CREATED);
+    let _: Node = json_of!(app, post, &ta, mv(e.id), json!({"portal": w_old.id}));
+    let _: Node = json_of!(app, post, &ta, mv(d.id), json!({"portal": to_archive.id}));
+    let arch = edge_names!(app, &ta, archive.id);
+    assert!(arch.contains(&("d".into(), "depends_on".into(), "Old".into())), "{arch:?}");
+    assert!(edge_names!(app, &ta, work.id).iter().all(|(f, _, t)| !(f == "Archive" && t == "Old")));
+    // d and e meet on Old: connected again
+    let _: Node = json_of!(app, post, &ta, mv(d.id), json!({"portal": a_old.id}));
+    assert_eq!(edge_names!(app, &ta, old.id), names(&[("d", "depends_on", "e")]));
+}
