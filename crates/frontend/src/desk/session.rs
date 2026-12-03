@@ -10,7 +10,7 @@ use crate::{
 };
 use leptos::{prelude::*, task::spawn_local};
 use nomd_common::{
-    api::{DEFAULT_NODE_H, NewNode, Node, NodeKind, NodeStatus, Session, SessionState, TodoStatus, UpdateSession},
+    api::{DEFAULT_NODE_H, LastState, NewNode, Node, NodeKind, NodeStatus, Session, SessionState, TodoStatus, UpdateSession},
     text::clip,
 };
 
@@ -374,6 +374,14 @@ fn waiting_text(s: &Session) -> Option<&str> {
     })
 }
 
+fn message_after_handoff(s: &Session) -> Option<LastState<'_>> {
+    if s.summary.is_some() && s.last_message_at? > s.summary_at? {
+        Some(LastState { label: "Last message", text: s.last_message.as_deref()?, at: s.last_message_at })
+    } else {
+        None
+    }
+}
+
 fn session_preview(s: &Session) -> [Option<(&'static str, &str)>; 3] {
     match s.state {
         SessionState::Waiting => [waiting_text(s).map(|text| ("Needs input", text)), None, None],
@@ -383,7 +391,8 @@ fn session_preview(s: &Session) -> [Option<(&'static str, &str)>; 3] {
             current_action(s).map(|text| ("Current action", text)),
         ],
         _ => [
-            s.summary.as_deref().map(|text| ("Handoff", text))
+            message_after_handoff(s).map(|l| (l.label, l.text))
+                .or_else(|| s.summary.as_deref().map(|text| ("Handoff", text)))
                 .or_else(|| s.last_state().map(|l| (l.label, l.text))),
             None,
             None,
@@ -495,6 +504,14 @@ fn card_preview_follows_the_session_state() {
     assert_eq!(session_preview(&s), [Some(("Last known state", "The suite passed")), None, None]);
     s.summary = Some("Ready for review".into());
     assert_eq!(session_preview(&s), [Some(("Handoff", "Ready for review")), None, None]);
+
+    s.summary_at = Some(at.parse().unwrap());
+    s.last_message_at = Some("2025-12-31T23:59:59Z".parse().unwrap());
+    assert_eq!(session_preview(&s), [Some(("Handoff", "Ready for review")), None, None]);
+
+    s.last_message = Some("Review is complete".into());
+    s.last_message_at = Some("2026-01-01T00:00:01Z".parse().unwrap());
+    assert_eq!(session_preview(&s), [Some(("Last message", "Review is complete")), None, None]);
 }
 
 /// Session details in the inspector.
@@ -523,7 +540,7 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             let latest = match s.state {
                 SessionState::Active => s.last_message.as_deref().map(|text| ("Last message", text.to_string(), s.last_message_at)),
                 SessionState::Waiting => waiting_text(&s).map(|text| ("Needs input", text.to_string(), None)),
-                _ => s.last_state().map(|l| (l.label, l.text.to_string(), l.at)),
+                _ => message_after_handoff(&s).or_else(|| s.last_state()).map(|l| (l.label, l.text.to_string(), l.at)),
             };
             let action = (s.state == SessionState::Active).then(|| current_action(&s).map(str::to_string)).flatten();
             view! {

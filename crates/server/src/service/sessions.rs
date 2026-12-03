@@ -68,6 +68,7 @@ fn to_api(s: agent_session::Model, machine: String, todos: Vec<Todo>) -> Session
         git_branch: s.git_branch,
         title: s.title,
         summary: s.summary,
+        summary_at: s.summary_at,
         last_prompt: s.last_prompt,
         activity: s.activity,
         state: s.state.parse().unwrap_or_default(),
@@ -190,6 +191,12 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
             am.recap_at = Set(Some(recap_at));
         }
     }
+    if let Some(summary) = clip_opt(r.summary, MAX_SUMMARY)
+        && existing.as_ref().and_then(|s| s.summary_at).is_none_or(|t| at >= t)
+    {
+        am.summary = Set(Some(summary));
+        am.summary_at = Set(Some(at));
+    }
     if let Some(v) = clip_opt(r.cwd, 1000) {
         am.cwd = Set(Some(v));
     }
@@ -222,9 +229,6 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
         }
         if activity.is_some() || r.state.is_some() {
             am.activity = Set(activity);
-        }
-        if let Some(v) = clip_opt(r.summary, MAX_SUMMARY) {
-            am.summary = Set(Some(v));
         }
         if prompt.is_some() {
             am.last_prompt = Set(prompt.clone());
@@ -325,6 +329,7 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateSession) -> Result<Sessio
     }
     if let Some(summary) = upd.summary {
         am.summary = Set(clip_opt(Some(summary), MAX_SUMMARY));
+        am.summary_at = Set(Some(Utc::now()));
     }
     if let Some(seen) = upd.seen {
         am.seen_at = Set(seen.then(Utc::now));

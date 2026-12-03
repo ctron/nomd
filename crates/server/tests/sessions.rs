@@ -132,6 +132,20 @@ async fn machine_login_and_reports() {
     let m: Session = test::call_and_read_body_json(&app, active("An old transcript entry", late)).await;
     assert_eq!(m.last_message.as_deref(), Some("Checking the API."));
 
+    let report_summary = |text, at| {
+        test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "summary": text, "event": "summary", "at": at}))
+            .to_request()
+    };
+    let summary_at = written_at - Duration::seconds(1);
+    let s: Session = test::call_and_read_body_json(&app, report_summary("Ready for review", summary_at)).await;
+    assert_eq!(s.summary.as_deref(), Some("Ready for review"));
+    assert_eq!(s.summary_at, Some(summary_at));
+    assert_eq!(s.last_message_at, Some(written_at));
+    let s: Session = test::call_and_read_body_json(&app, report_summary("Earlier handoff", late)).await;
+    assert_eq!(s.summary.as_deref(), Some("Ready for review"));
+    assert_eq!(s.summary_at, Some(summary_at));
+
     // recaps: the newest one wins, a repeated or older one changes nothing
     let t1 = Utc::now() - Duration::minutes(5);
     let recap = |text: &str, at| {
@@ -240,14 +254,17 @@ async fn session_nodes() {
         .set_json(json!({"summary": "  Halfway; next: tests  "})).to_request();
     let s2: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s2.summary.as_deref(), Some("Halfway; next: tests"));
+    let summary_at = s2.summary_at.unwrap();
     let req = test::TestRequest::patch().uri(&s_uri).insert_header(auth(&user_token))
         .set_json(json!({"state": "idle"})).to_request();
     let s2: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s2.summary.as_deref(), Some("Halfway; next: tests"), "other updates keep it");
+    assert_eq!(s2.summary_at, Some(summary_at));
     let req = test::TestRequest::patch().uri(&s_uri).insert_header(auth(&user_token))
         .set_json(json!({"summary": ""})).to_request();
     let s2: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s2.summary, None);
+    assert!(s2.summary_at.is_some_and(|at| at >= summary_at));
 
     // deleting the session turns the node into a task
     let req = test::TestRequest::delete().uri(&format!("/api/sessions/{}", s.id)).insert_header(auth(&user_token)).to_request();

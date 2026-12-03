@@ -14,6 +14,7 @@ pub struct Model {
     pub git_branch: Option<String>,
     pub title: Option<String>,
     pub summary: Option<String>,
+    pub summary_at: Option<ChronoDateTimeUtc>,
     pub last_prompt: Option<String>,
     pub activity: Option<String>,
     pub state: String,

@@ -647,6 +647,9 @@ pub struct Session {
     pub git_branch: Option<String>,
     pub title: Option<String>,
     pub summary: Option<String>,
+    /// When the handoff was last saved or cleared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_at: Option<DateTime<Utc>>,
     pub last_prompt: Option<String>,
     /// What the agent is doing or asking about in its current state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
