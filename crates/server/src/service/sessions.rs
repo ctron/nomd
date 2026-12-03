@@ -12,7 +12,7 @@ use sea_orm::{
     QuerySelect, Set, TransactionTrait,
     sea_query::{Expr, ExprTrait},
 };
-use nomd_common::text::{MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
+use nomd_common::text::{MAX_MESSAGE, MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
 use std::collections::HashMap;
 
 const MAX_TODOS: usize = 200;
@@ -76,6 +76,9 @@ fn to_api(s: agent_session::Model, machine: String, todos: Vec<Todo>) -> Session
         todos,
         recap: s.recap,
         recap_at: s.recap_at,
+        last_message: s.last_message,
+        last_message_at: s.last_message_at,
+        seen_at: s.seen_at,
         version: s.version,
     }
 }
@@ -199,6 +202,10 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
         if prompt.is_some() {
             am.last_prompt = Set(prompt.clone());
         }
+        if let Some(m) = clip_opt(r.last_message, MAX_MESSAGE) {
+            am.last_message = Set(Some(m));
+            am.last_message_at = Set(Some(at));
+        }
         am.last_activity_at = Set(at);
     }
 
@@ -243,7 +250,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
     machines::touch(ctx.db, machine_id).await?;
 
     let session = get(ctx, s.id).await?;
-    ctx.publish(Change::Session(session.clone()));
+    ctx.publish(Change::Session(Box::new(session.clone())));
     Ok(session)
 }
 
@@ -285,11 +292,35 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateSession) -> Result<Sessio
     if let Some(summary) = upd.summary {
         am.summary = Set(clip_opt(Some(summary), MAX_SUMMARY));
     }
+    if let Some(seen) = upd.seen {
+        am.seen_at = Set(seen.then(Utc::now));
+    }
     am.version = Set(version + 1);
     am.update(ctx.db).await?;
     let session = get(ctx, id).await?;
-    ctx.publish(Change::Session(session.clone()));
+    ctx.publish(Change::Session(Box::new(session.clone())));
     Ok(session)
+}
+
+/// Mark a session as seen (it was placed on a desk), unless it already is.
+pub async fn mark_seen(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
+    let Some(s) = agent_session::Entity::find_by_id(id)
+        .filter(agent_session::Column::UserId.eq(ctx.user_id))
+        .one(ctx.db)
+        .await?
+    else {
+        return Ok(());
+    };
+    if s.seen_at.is_some() {
+        return Ok(());
+    }
+    let version = s.version;
+    let mut am: agent_session::ActiveModel = s.into();
+    am.seen_at = Set(Some(Utc::now()));
+    am.version = Set(version + 1);
+    am.update(ctx.db).await?;
+    ctx.publish(Change::Session(Box::new(get(ctx, id).await?)));
+    Ok(())
 }
 
 /// Delete a session; session nodes showing it become plain tasks.

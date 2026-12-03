@@ -148,6 +148,10 @@ pub async fn create(ctx: &Ctx<'_>, desk_id: i64, mut new: NewNode) -> Result<Nod
     .await?;
     let n = to_api(n)?;
     ctx.publish(Change::Node(n.clone()));
+    // placing a session on a desk takes it out of the session inbox
+    if let Some(sid) = n.session_id {
+        super::sessions::mark_seen(ctx, sid).await?;
+    }
     Ok(n)
 }
 

@@ -9,6 +9,8 @@ pub enum Selection {
     None,
     Node(i64),
     Edge(i64),
+    /// The panel with all sessions (shown in place of the inspector)
+    Sessions,
 }
 
 #[derive(Clone, Copy)]
@@ -174,7 +176,7 @@ impl DeskState {
         }
         let sel = self.selection.get_untracked();
         let still_there = match sel {
-            Selection::None => true,
+            Selection::None | Selection::Sessions => true,
             Selection::Node(id) => self.node(id).is_some(),
             Selection::Edge(id) => self.edges.with_untracked(|m| m.contains_key(&id)),
         };
@@ -188,7 +190,7 @@ impl DeskState {
             return;
         }
         match ev.change {
-            Change::Session(s) => self.upsert_session(s),
+            Change::Session(s) => self.upsert_session(*s),
             Change::SessionDeleted { id } => {
                 if self.sessions.with_untracked(|m| m.contains_key(&id)) {
                     self.sessions.update(|m| {

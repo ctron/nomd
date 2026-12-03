@@ -9,7 +9,7 @@ use nomd_common::api::{EdgeKind, Node, NodeKind, NodeStatus, UpdateNode};
 pub fn Inspector(state: DeskState) -> impl IntoView {
     // only re-create the editor when the selection changes, not on every node update
     move || match state.selection.get() {
-        Selection::None => None,
+        Selection::None | Selection::Sessions => None,
         Selection::Node(id) => state
             .node(id)
             .map(|node| view! { <NodeEditor state node=RwSignal::from(node) /> }.into_any()),

@@ -78,6 +78,26 @@ async fn machine_login_and_reports() {
     let s4: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s4.state, SessionState::Ended);
 
+    // the last message: kept until the next one, a late one does not replace it;
+    // without a recap it is what the session shows once the agent stopped
+    let msg = |text: &str, at| {
+        test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "state": "idle", "event": "stop", "last_message": text, "at": at}))
+            .to_request()
+    };
+    let m: Session = test::call_and_read_body_json(&app, msg("Done: the schema.", Utc::now())).await;
+    assert_eq!(m.last_message.as_deref(), Some("Done: the schema."));
+    assert!(m.last_message_at.is_some());
+    let last = m.last_state().unwrap();
+    assert_eq!((last.label, last.text), ("Last message", "Done: the schema."));
+    let m: Session = test::call_and_read_body_json(&app, msg("An older message", late)).await;
+    assert_eq!(m.last_message.as_deref(), Some("Done: the schema."));
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "active", "prompt": "next"})).to_request();
+    let m: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(m.last_message.as_deref(), Some("Done: the schema."), "kept while working");
+    assert_eq!(m.last_state(), None, "but not shown while the agent works");
+
     // recaps: the newest one wins, a repeated or older one changes nothing
     let t1 = Utc::now() - Duration::minutes(5);
     let recap = |text: &str, at| {
@@ -92,6 +112,7 @@ async fn machine_login_and_reports() {
     assert_eq!(r.recap.as_deref(), Some("Schema done; next: the API."));
     let r: Session = test::call_and_read_body_json(&app, recap("API done.", Utc::now())).await;
     assert_eq!(r.recap.as_deref(), Some("API done."));
+    assert_eq!(r.last_state().map(|l| l.label), Some("Last known state"), "a recap wins over the last message");
     // reports without a recap keep it
     let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
         .set_json(json!({"agent": "claude", "external_id": "abc", "event": "stop"})).to_request();
@@ -137,9 +158,28 @@ async fn session_nodes() {
     let desk: Desk = test::call_and_read_body_json(&app, req).await;
     let nodes_uri = format!("/api/desks/{}/nodes", desk.id);
 
+    assert_eq!(s.seen_at, None, "a new session is unseen");
     let req = test::TestRequest::post().uri(&nodes_uri).insert_header(auth(&user_token))
         .set_json(json!({"kind": "session", "session_id": s.id, "title": ""})).to_request();
     let n: Node = test::call_and_read_body_json(&app, req).await;
+    // placing it on a desk marks it seen
+    let s_uri = format!("/api/sessions/{}", s.id);
+    let get_s = || test::TestRequest::get().uri(&s_uri).insert_header(auth(&user_token)).to_request();
+    let placed: Session = test::call_and_read_body_json(&app, get_s()).await;
+    let seen_at = placed.seen_at.expect("seen once placed");
+    // it stays seen when the agent continues
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&created.secret))
+        .set_json(json!({"agent": "codex", "external_id": "s1", "state": "active", "prompt": "more"})).to_request();
+    let again: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(again.seen_at, Some(seen_at));
+    // un-tick and tick by hand; not for bob
+    let seen = |v: bool, tok: &str| test::TestRequest::patch().uri(&s_uri).insert_header(auth(tok))
+        .set_json(json!({"seen": v})).to_request();
+    let r: Session = test::call_and_read_body_json(&app, seen(false, &user_token)).await;
+    assert_eq!(r.seen_at, None);
+    let r: Session = test::call_and_read_body_json(&app, seen(true, &user_token)).await;
+    assert!(r.seen_at.is_some());
+    assert_eq!(test::call_service(&app, seen(false, &bob_token)).await.status(), StatusCode::NOT_FOUND);
     assert_eq!((n.kind, n.session_id, n.title.as_str()), (NodeKind::Session, Some(s.id), "Refactor"));
 
     // once per desk

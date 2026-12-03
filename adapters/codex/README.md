@@ -47,7 +47,8 @@ Needs Codex CLI 0.124 or later (hooks).
 - `nomd hook codex` never fails or blocks Codex: it exits 0, gives up after the
   `timeout` of the client config, and queues reports while the server is
   unreachable. For `Stop` it answers `{}` on stdout, as Codex expects JSON there.
-- Codex has no recap like Claude Code's, so Codex sessions have no
-  "last known state"; the agent can leave a handoff note with the MCP tool
-  `set_session_summary`.
+- Codex has no recap like Claude Code's. Instead, the desk shows Codex's last
+  message, sent by the `Stop` hook (`last_assistant_message`); set
+  `send_messages = false` to keep messages on the machine. The agent can also
+  leave a handoff note with the MCP tool `set_session_summary`.
 - Subagent hooks carry the parent's session id and are not reported.

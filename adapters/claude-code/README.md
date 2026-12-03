@@ -45,6 +45,9 @@ nomd stores how to resume the session (`claude --resume <id>`) and where it ran.
   the newest one from the end of the transcript, so it reaches nomd with the
   next event (a notification, your next prompt, or the end of the session).
   Set `send_recaps = false` to keep recaps on the machine.
+- Until there is a recap, the desk shows Claude's last message, sent by the
+  `Stop` hook (`last_assistant_message`). Set `send_messages = false` to keep
+  messages on the machine.
 - Resume a session from any machine: `nomd resume <id>` runs it in place when
   it is on this machine, and prints the `ssh` command otherwise.
 

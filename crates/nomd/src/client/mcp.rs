@@ -248,9 +248,9 @@ impl NomdMcp {
             "Session {} ({} on {}), {}: {}\nResume: nomd resume {}\n",
             s.id, s.agent, s.machine, s.state, s.display_title(), s.id
         );
-        if let Some(recap) = &s.recap {
-            let at = s.recap_at.map(|t| t.format(" (%Y-%m-%d %H:%M UTC)").to_string()).unwrap_or_default();
-            let _ = writeln!(out, "Last known state{at}: {recap}");
+        if let Some(l) = s.last_state() {
+            let at = l.at.map(|t| t.format(" (%Y-%m-%d %H:%M UTC)").to_string()).unwrap_or_default();
+            let _ = writeln!(out, "{}{at}: {}", l.label, l.text);
         }
         if let Some(summary) = &s.summary {
             let _ = writeln!(out, "Summary: {summary}");

@@ -44,6 +44,8 @@ and connect them to the work they belong to. Their state, todos, machine,
 directory and branch update live. The agent's own recap of the session (for
 Claude Code, the recap it shows when you come back) is kept as the session's
 **last known state**, so you can see where it stood even after the machine is off.
+Without a recap, the agent's last message (when it stopped) is shown instead,
+while the agent is not working.
 
 ```sh
 nomd sessions        # list sessions

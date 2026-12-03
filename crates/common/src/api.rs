@@ -202,7 +202,7 @@ pub enum Change {
     Ref(Ref),
     RefDeleted { id: i64, node_id: i64, desk_id: i64 },
     /// Sessions are not bound to a desk.
-    Session(Session),
+    Session(Box<Session>),
     SessionDeleted { id: i64 },
 }
 
@@ -370,7 +370,25 @@ pub struct Session {
     pub recap: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap_at: Option<DateTime<Utc>>,
+    /// The agent's last message when it stopped (end of its turn)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message_at: Option<DateTime<Utc>>,
+    /// When the user dealt with the session (placed it on a desk or ticked it
+    /// off); unseen sessions are listed in the desks' session inbox
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_at: Option<DateTime<Utc>>,
     pub version: i64,
+}
+
+/// What [`Session::last_state`] shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LastState<'a> {
+    /// "Last known state" or "Last message"
+    pub label: &'static str,
+    pub text: &'a str,
+    pub at: Option<DateTime<Utc>>,
 }
 
 impl Session {
@@ -379,6 +397,19 @@ impl Session {
             .clone()
             .or_else(|| self.git_branch.as_ref().map(|b| format!("{} @ {b}", self.agent)))
             .unwrap_or_else(|| format!("{} session", self.agent))
+    }
+
+    /// Where the session stands, in the agent's words: its recap, or, when
+    /// there is none, its last message once it is no longer working.
+    pub fn last_state(&self) -> Option<LastState<'_>> {
+        if let Some(text) = &self.recap {
+            return Some(LastState { label: "Last known state", text, at: self.recap_at });
+        }
+        let working = matches!(self.state, SessionState::Active | SessionState::Waiting);
+        match &self.last_message {
+            Some(text) if !working => Some(LastState { label: "Last message", text, at: self.last_message_at }),
+            _ => None,
+        }
     }
 
     pub fn todo_progress(&self) -> (usize, usize) {
@@ -416,6 +447,9 @@ pub struct SessionReport {
     /// When the recap was written (default: the time of the report)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap_at: Option<DateTime<Utc>>,
+    /// The agent's last message (sent when it stops); dated by `at`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_cmd: Option<String>,
     /// Name of the reported event, for the activity log (e.g. `prompt`, `stop`)
@@ -427,12 +461,13 @@ pub struct SessionReport {
 }
 
 impl SessionReport {
-    /// Cut free text (prompt, recap, summary) to the limits in [`crate::text`].
+    /// Cut free text (prompt, recap, message, summary) to the limits in [`crate::text`].
     pub fn clip_text(&mut self) {
-        use crate::text::{MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
+        use crate::text::{MAX_MESSAGE, MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
         for (field, max) in [
             (&mut self.prompt, MAX_PROMPT),
             (&mut self.recap, MAX_RECAP),
+            (&mut self.last_message, MAX_MESSAGE),
             (&mut self.summary, MAX_SUMMARY),
         ] {
             if let Some(v) = field {
@@ -451,4 +486,7 @@ pub struct UpdateSession {
     /// Replaces the handoff note; an empty text removes it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// Mark the session as seen (true) or put it back into the inbox (false)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<bool>,
 }

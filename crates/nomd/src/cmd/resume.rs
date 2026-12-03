@@ -30,8 +30,8 @@ pub async fn run(config_path: Option<PathBuf>, id: i64, print_only: bool) -> any
         (None, false) => format!("ssh -t {} {}", sh_quote(&s.machine), sh_quote(&cmd)),
     };
 
-    if let Some(recap) = &s.recap {
-        eprintln!("Last known state: {recap}");
+    if let Some(l) = s.last_state() {
+        eprintln!("{}: {}", l.label, l.text);
     }
     if print_only || !local {
         if !local {

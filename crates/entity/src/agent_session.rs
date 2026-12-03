@@ -21,6 +21,9 @@ pub struct Model {
     pub last_activity_at: ChronoDateTimeUtc,
     pub recap: Option<String>,
     pub recap_at: Option<ChronoDateTimeUtc>,
+    pub last_message: Option<String>,
+    pub last_message_at: Option<ChronoDateTimeUtc>,
+    pub seen_at: Option<ChronoDateTimeUtc>,
     pub version: i64,
 }
 

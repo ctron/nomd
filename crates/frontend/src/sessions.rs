@@ -77,7 +77,10 @@ pub fn SessionList() -> impl IntoView {
                                                 <span class="pill agent">{s.agent.clone()}</span>
                                                 " "
                                                 {s.display_title()}
-                                                {s.recap.clone().map(|r| { let t = r.clone(); view! { <div class="recap clamp" title=t>{r}</div> } })}
+                                                {s.last_state().map(|l| {
+                                                    let (label, text) = (l.label, l.text.to_string());
+                                                    view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }
+                                                })}
                                             </td>
                                             <td><span class=state_class(s.state)>{s.state.as_str()}</span></td>
                                             <td>{s.machine.clone()}</td>

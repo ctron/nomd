@@ -19,7 +19,7 @@ use leptos::{prelude::*, task::spawn_local};
 use leptos_router::hooks::{use_navigate, use_params_map};
 use nomd_common::api::{EdgeKind, ServerEvent};
 use send_wrapper::SendWrapper;
-use state::DeskState;
+use state::{DeskState, Selection};
 
 #[component]
 pub fn DeskPage() -> impl IntoView {
@@ -197,8 +197,11 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                     ></span>
                 </div>
                 <Inspector state />
+                <Show when=move || state.selection.get() == Selection::Sessions>
+                    <session::SessionBrowser state viewport />
+                </Show>
                 <Show when=move || show_inbox.get()>
-                    <session::Inbox state viewport />
+                    <session::Inbox state viewport open=show_inbox />
                 </Show>
                 {move || state.error.get().map(|e| view! {
                     <div class="toast" on:click=move |_| state.error.set(None)>{e}</div>

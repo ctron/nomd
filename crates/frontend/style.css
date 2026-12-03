@@ -233,7 +233,13 @@ table.list tr:last-child td { border-bottom: none; }
   padding: .3rem .5rem; border-left: 3px solid var(--accent); border-radius: 4px;
   background: color-mix(in srgb, var(--accent) 7%, var(--card));
 }
+/* the last message stands in for a recap: same place, quieter look */
+.recap.message { border-left-color: var(--muted); background: color-mix(in srgb, var(--muted) 7%, var(--card)); }
+/* in the side panel long texts scroll; drag the corner for more room */
+.session-details .recap { overflow: auto; resize: vertical; min-height: 3em; height: 14em; height: calc-size(auto, min(size, 14em)); }
 .recap.clamp { font-size: .78rem; white-space: normal; padding-block: 0; border-radius: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex-shrink: 0; }
+/* messages are often lists: keep their line breaks */
+.recap.clamp.message { white-space: pre-line; }
 .node .recap.clamp {
   /* on cards the recap takes the room the card has (at least 2 lines) */
   display: block; -webkit-line-clamp: none; flex: 0 1 auto; min-height: 3.3em;
@@ -275,4 +281,28 @@ ul.todos li.todo-completed::before { content: "● "; color: #2fae5b; }
 .inbox li button { align-self: flex-start; }
 .inbox-head { display: flex; gap: .3rem; align-items: center; }
 .inbox-title { font-weight: 600; }
+.inbox .all-sessions { margin-top: .6rem; }
+/* "mark as seen": a small round tick; filled once seen */
+button.tick {
+  width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%; font-size: .8rem; line-height: 1;
+  background: none; color: var(--muted); border: 1px solid var(--border);
+}
+button.tick:hover { color: #2fae5b; border-color: #2fae5b; }
+button.tick.on { background: #2fae5b; color: white; border-color: #2fae5b; }
+
+/* all sessions, in place of the inspector */
+.sessions-panel { display: flex; flex-direction: column; gap: .6rem; }
+.sessions-panel .panel-head { align-items: center; }
+.sessions-panel h3 { margin: 0; font-size: 1rem; }
+.filters { display: flex; flex-direction: column; gap: .4rem; }
+.filters input[type=search] { width: 100%; box-sizing: border-box; }
+.filters .row { align-items: center; }
+.inspector .filters select, .filters input[type=search] { flex: 1; min-width: 0; font-size: .85rem; padding: .3rem .4rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .25rem; }
+button.chip { padding: .1rem .5rem; font-size: .75rem; border-radius: 99px; background: none; color: var(--muted); border: 1px solid var(--border); }
+button.chip.on { background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--accent); border-color: var(--accent); }
+ul.session-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+ul.session-list li { display: flex; flex-direction: column; gap: .25rem; border-bottom: 1px solid var(--border); padding-bottom: .6rem; }
+ul.session-list li.unseen .inbox-title::after { content: " ●"; color: var(--accent); font-size: .7rem; vertical-align: middle; }
+ul.session-list li .row { align-items: center; }
 .toolbar > button.active { color: var(--accent); border-color: var(--accent); }

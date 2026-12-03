@@ -6,6 +6,8 @@
 pub const MAX_PROMPT: usize = 2_000;
 /// Claude Code recap ("last known state").
 pub const MAX_RECAP: usize = 20_000;
+/// The agent's last message.
+pub const MAX_MESSAGE: usize = 20_000;
 /// Handoff note.
 pub const MAX_SUMMARY: usize = 5_000;
 

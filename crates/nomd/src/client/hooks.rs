@@ -9,6 +9,7 @@ use std::path::Path;
 /// Options that affect what is reported.
 pub struct HookOptions {
     pub send_prompts: bool,
+    pub send_messages: bool,
 }
 
 /// Agents with native hook support. Others can pipe a `SessionReport` as
@@ -109,6 +110,9 @@ impl AgentAdapter for ClaudeCode {
             "Stop" => {
                 r.state = Some(SessionState::Idle);
                 r.event = Some("stop".into());
+                if opts.send_messages {
+                    r.last_message = str_field(v, "last_assistant_message");
+                }
             }
             "SubagentStop" => return None,
             "SessionEnd" => {
@@ -181,6 +185,9 @@ impl AgentAdapter for Codex {
             "Stop" => {
                 r.state = Some(SessionState::Idle);
                 r.event = Some("stop".into());
+                if opts.send_messages {
+                    r.last_message = str_field(v, "last_assistant_message");
+                }
             }
             "Interrupt" => {
                 r.state = Some(SessionState::Idle);
@@ -231,7 +238,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const OPTS: HookOptions = HookOptions { send_prompts: true };
+    const OPTS: HookOptions = HookOptions { send_prompts: true, send_messages: true };
 
     fn parse(v: Value) -> Option<SessionReport> {
         ClaudeCode.parse(&v, &OPTS)
@@ -252,7 +259,7 @@ mod tests {
         let r = parse(with(json!({"hook_event_name": "UserPromptSubmit", "prompt": "fix the bug"}))).unwrap();
         assert_eq!(r.prompt.as_deref(), Some("fix the bug"));
         let r = ClaudeCode
-            .parse(&with(json!({"hook_event_name": "UserPromptSubmit", "prompt": "secret"})), &HookOptions { send_prompts: false })
+            .parse(&with(json!({"hook_event_name": "UserPromptSubmit", "prompt": "secret"})), &HookOptions { send_prompts: false, send_messages: true })
             .unwrap();
         assert_eq!(r.prompt, None);
 
@@ -274,6 +281,10 @@ mod tests {
 
         assert_eq!(parse(with(json!({"hook_event_name": "Notification", "message": "needs permission"}))).unwrap().state, Some(SessionState::Waiting));
         assert_eq!(parse(with(json!({"hook_event_name": "Stop", "stop_hook_active": false}))).unwrap().state, Some(SessionState::Idle));
+        let stop = with(json!({"hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": "All tests pass."}));
+        assert_eq!(parse(stop.clone()).unwrap().last_message.as_deref(), Some("All tests pass."));
+        let quiet = HookOptions { send_prompts: true, send_messages: false };
+        assert_eq!(ClaudeCode.parse(&stop, &quiet).unwrap().last_message, None);
         let r = parse(with(json!({"hook_event_name": "SessionEnd", "reason": "logout"}))).unwrap();
         assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Ended), Some("end:logout")));
         assert!(parse(json!({"hook_event_name": "Stop"})).is_none(), "no session id");
@@ -310,7 +321,8 @@ mod tests {
         assert!(p(with("PostToolUse", json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}))).is_none());
 
         assert_eq!(p(with("PermissionRequest", json!({"tool_name": "Bash", "tool_input": {}}))).unwrap().state, Some(SessionState::Waiting));
-        assert_eq!(p(with("Stop", json!({"stop_hook_active": false, "last_assistant_message": "done"}))).unwrap().state, Some(SessionState::Idle));
+        let r = p(with("Stop", json!({"stop_hook_active": false, "last_assistant_message": "done"}))).unwrap();
+        assert_eq!((r.state, r.last_message.as_deref()), (Some(SessionState::Idle), Some("done")));
         assert_eq!(p(with("SessionEnd", json!({"reason": "other"}))).unwrap().state, Some(SessionState::Ended));
         assert!(p(with("SubagentStop", json!({}))).is_none());
 

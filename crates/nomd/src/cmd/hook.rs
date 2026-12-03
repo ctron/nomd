@@ -47,6 +47,7 @@ async fn handle(
         let payload = payload.ok_or_else(|| anyhow::anyhow!("the hook input is not JSON"))?;
         let opts = hooks::HookOptions {
             send_prompts: client.config.send_prompts,
+            send_messages: client.config.send_messages,
         };
         let Some(mut r) = adapter.parse(payload, &opts) else {
             return Ok(());

@@ -160,6 +160,8 @@ pub struct ClientConfig {
     pub send_prompts: bool,
     /// Send the agents' session recaps ("last known state").
     pub send_recaps: bool,
+    /// Send the agent's last message when it stops (shown without a recap).
+    pub send_messages: bool,
     pub agents: BTreeMap<String, AgentConfig>,
 }
 
@@ -196,6 +198,7 @@ impl Default for ClientConfig {
             spool_dir: None,
             send_prompts: true,
             send_recaps: true,
+            send_messages: true,
             agents,
         }
     }
@@ -217,6 +220,8 @@ timeout = "2s"
 send_prompts = true
 # Send the agents' session recaps (shown as "last known state")
 send_recaps = true
+# Send the agent's last message when it stops (shown when there is no recap)
+send_messages = true
 
 [agents.claude]
 resume_cmd = "claude --resume {session_id}"

@@ -13,19 +13,31 @@ use nomd_common::api::{
     NewNode, Node, NodeKind, NodeStatus, Session, SessionState, TodoStatus, UpdateSession,
 };
 
-/// Sessions that are not on this desk (and not archived), most recent first.
+/// Sessions the user has not dealt with yet (not placed on any desk, not
+/// ticked off, not archived), most recent first.
 pub fn inbox(state: DeskState) -> Vec<Session> {
-    let placed: Vec<i64> = state
-        .nodes
-        .with(|m| m.values().filter_map(|n| n.with(|n| n.session_id)).collect());
     let mut list: Vec<Session> = state.sessions.with(|m| {
         m.values()
-            .filter(|s| s.state != SessionState::Archived && !placed.contains(&s.id))
+            .filter(|s| s.seen_at.is_none() && s.state != SessionState::Archived)
             .cloned()
             .collect()
     });
     list.sort_by_key(|s| std::cmp::Reverse(s.last_activity_at));
     list
+}
+
+/// Apply a change to a session and take the answer into the desk state.
+fn update_session(state: DeskState, id: i64, upd: UpdateSession) {
+    spawn_local(async move {
+        match api::update_session(id, upd).await {
+            Ok(s) => state.upsert_session(s),
+            Err(e) => state.show_error(e.to_string()),
+        }
+    });
+}
+
+fn set_seen(state: DeskState, id: i64, seen: bool) {
+    update_session(state, id, UpdateSession { seen: Some(seen), ..Default::default() });
 }
 
 pub fn state_class(s: SessionState) -> String {
@@ -37,8 +49,11 @@ pub fn resume_hint(s: &Session) -> String {
     format!("nomd resume {}", s.id)
 }
 
-fn place(state: DeskState, viewport: RwSignal<Viewport>, session: &Session, index: usize) {
+/// Put a session on the desk near the top left of the view; each new card
+/// is offset a little from the previous one.
+fn place(state: DeskState, viewport: RwSignal<Viewport>, session: &Session) {
     let v = viewport.get_untracked();
+    let index = state.nodes.with_untracked(|m| m.len());
     let x = ((320.0 - v.px) / v.zoom + (index % 4) as f64 * 30.0).round();
     let y = ((140.0 - v.py) / v.zoom + (index % 4) as f64 * 30.0).round();
     let new = NewNode {
@@ -62,18 +77,20 @@ fn place(state: DeskState, viewport: RwSignal<Viewport>, session: &Session, inde
 }
 
 #[component]
-pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
+pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>, open: RwSignal<bool>) -> impl IntoView {
     let now = now_signal();
+    let browse = move |_| {
+        open.set(false);
+        state.selection.set(Selection::Sessions);
+    };
     view! {
         <aside class="inbox">
-            <h3>"Sessions"</h3>
+            <h3>"New sessions"</h3>
             {move || {
                 let list = inbox(state);
                 if list.is_empty() {
                     return view! {
-                        <p class="muted small">
-                            "No sessions waiting to be placed. Connect a coding agent: see Settings."
-                        </p>
+                        <p class="muted small">"No new sessions."</p>
                     }
                         .into_any();
                 }
@@ -81,9 +98,9 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
                     <ul>
                         {list
                             .into_iter()
-                            .enumerate()
-                            .map(|(i, s)| {
+                            .map(|s| {
                                 let s2 = s.clone();
+                                let id = s.id;
                                 let (done, total) = s.todo_progress();
                                 view! {
                                     <li>
@@ -93,6 +110,15 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
                                             <span class="muted small">
                                                 {move || ago(s2.last_activity_at, now.get())}
                                             </span>
+                                            <span class="spacer"></span>
+                                            <button
+                                                type="button"
+                                                class="tick"
+                                                title="Mark as seen (remove from this list)"
+                                                on:click=move |_| set_seen(state, id, true)
+                                            >
+                                                "✓"
+                                            </button>
                                         </div>
                                         <div class="inbox-title">{s.display_title()}</div>
                                         <div class="muted small">
@@ -100,7 +126,7 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
                                             {s.git_branch.clone().map(|b| format!(" · {b}"))}
                                             {(total > 0).then(|| format!(" · {done}/{total} todos"))}
                                         </div>
-                                        <button class="small" on:click=move |_| place(state, viewport, &s, i)>
+                                        <button class="small" on:click=move |_| place(state, viewport, &s)>
                                             "Place on desk"
                                         </button>
                                     </li>
@@ -111,6 +137,216 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
                 }
                     .into_any()
             }}
+            <button type="button" class="link small all-sessions" on:click=browse>
+                "All sessions…"
+            </button>
+        </aside>
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    All,
+    Here,
+    Elsewhere,
+}
+
+/// Side panel (in place of the inspector) with all sessions and filters.
+#[component]
+pub fn SessionBrowser(state: DeskState, viewport: RwSignal<Viewport>) -> impl IntoView {
+    let now = now_signal();
+    let query = RwSignal::new(String::new());
+    let shown_states = RwSignal::new(
+        SessionState::ALL.iter().copied().filter(|s| *s != SessionState::Archived).collect::<Vec<_>>(),
+    );
+    let agent = RwSignal::new(String::new());
+    let machine = RwSignal::new(String::new());
+    let placement = RwSignal::new(Placement::All);
+    let unseen_only = RwSignal::new(false);
+
+    // session id -> its node on this desk
+    let here = Memo::new(move |_| {
+        state.nodes.with(|m| {
+            m.values()
+                .filter_map(|n| n.with(|n| n.session_id.map(|s| (s, n.id))))
+                .collect::<std::collections::BTreeMap<i64, i64>>()
+        })
+    });
+    let values = move |f: fn(&Session) -> String| {
+        let mut v: Vec<String> = state.sessions.with(|m| m.values().map(f).collect());
+        v.sort();
+        v.dedup();
+        v
+    };
+    let filtered = Memo::new(move |_| {
+        let q = query.get().to_lowercase();
+        let states = shown_states.get();
+        let (agent, machine, placement, unseen) = (agent.get(), machine.get(), placement.get(), unseen_only.get());
+        let here = here.get();
+        let mut list: Vec<Session> = state.sessions.with(|m| {
+            m.values()
+                .filter(|s| states.contains(&s.state))
+                .filter(|s| agent.is_empty() || s.agent == agent)
+                .filter(|s| machine.is_empty() || s.machine == machine)
+                .filter(|s| !unseen || s.seen_at.is_none())
+                .filter(|s| match placement {
+                    Placement::All => true,
+                    Placement::Here => here.contains_key(&s.id),
+                    Placement::Elsewhere => !here.contains_key(&s.id),
+                })
+                .filter(|s| {
+                    q.is_empty()
+                        || [Some(s.display_title()), s.last_prompt.clone(), s.cwd.clone(), s.git_branch.clone(), Some(s.machine.clone())]
+                            .into_iter()
+                            .flatten()
+                            .any(|t| t.to_lowercase().contains(&q))
+                })
+                .cloned()
+                .collect()
+        });
+        list.sort_by_key(|s| std::cmp::Reverse(s.last_activity_at));
+        list
+    });
+    let total = move || state.sessions.with(|m| m.len());
+    let toggle_state = move |st: SessionState| {
+        shown_states.update(|v| {
+            if let Some(i) = v.iter().position(|s| *s == st) {
+                v.remove(i);
+            } else {
+                v.push(st);
+            }
+        })
+    };
+
+    view! {
+        <aside class="inspector sessions-panel">
+            <div class="row panel-head">
+                <h3>"Sessions"</h3>
+                <span class="muted small">{move || format!("{} of {}", filtered.with(|l| l.len()), total())}</span>
+                <span class="spacer"></span>
+                <button type="button" class="link small" title="Close" on:click=move |_| state.selection.set(Selection::None)>
+                    "×"
+                </button>
+            </div>
+            <div class="filters">
+                <input
+                    type="search"
+                    placeholder="Search…"
+                    title="Searches title, last prompt, directory, branch and machine"
+                    prop:value=move || query.get()
+                    on:input=move |ev| query.set(event_target_value(&ev))
+                />
+                <div class="chips">
+                    {SessionState::ALL
+                        .iter()
+                        .copied()
+                        .map(|st| view! {
+                            <button
+                                type="button"
+                                class="chip"
+                                class:on=move || shown_states.with(|v| v.contains(&st))
+                                on:click=move |_| toggle_state(st)
+                            >
+                                {st.as_str()}
+                            </button>
+                        })
+                        .collect_view()}
+                </div>
+                <div class="row">
+                    <select on:change=move |ev| agent.set(event_target_value(&ev)) prop:value=move || agent.get()>
+                        <option value="">"All agents"</option>
+                        {move || values(|s| s.agent.clone()).into_iter().map(|a| view! { <option value=a.clone()>{a.clone()}</option> }).collect_view()}
+                    </select>
+                    <select on:change=move |ev| machine.set(event_target_value(&ev)) prop:value=move || machine.get()>
+                        <option value="">"All machines"</option>
+                        {move || values(|s| s.machine.clone()).into_iter().map(|m| view! { <option value=m.clone()>{m.clone()}</option> }).collect_view()}
+                    </select>
+                </div>
+                <div class="row">
+                    <select
+                        on:change=move |ev| placement.set(match event_target_value(&ev).as_str() {
+                            "here" => Placement::Here,
+                            "elsewhere" => Placement::Elsewhere,
+                            _ => Placement::All,
+                        })
+                    >
+                        <option value="all">"Any desk"</option>
+                        <option value="here">"On this desk"</option>
+                        <option value="elsewhere">"Not on this desk"</option>
+                    </select>
+                    <label class="inline small">
+                        <input type="checkbox" bind:checked=unseen_only />
+                        "unseen only"
+                    </label>
+                </div>
+            </div>
+            <ul class="session-list">
+                <For each=move || filtered.get() key=|s| (s.id, s.version) let:s>
+                    {
+                        let id = s.id;
+                        let at = s.last_activity_at;
+                        let seen = s.seen_at.is_some();
+                        let archived = s.state == SessionState::Archived;
+                        let s2 = s.clone();
+                        view! {
+                            <li class:unseen=!seen>
+                                <div class="inbox-head">
+                                    <span class="pill agent">{s.agent.clone()}</span>
+                                    <span class=state_class(s.state)>{s.state.as_str()}</span>
+                                    <span class="muted small">{move || ago(at, now.get())}</span>
+                                    <span class="spacer"></span>
+                                    <button
+                                        type="button"
+                                        class="tick"
+                                        class:on=seen
+                                        title=if seen { "Seen; click to put it back into the inbox" } else { "Mark as seen" }
+                                        on:click=move |_| set_seen(state, id, !seen)
+                                    >
+                                        "✓"
+                                    </button>
+                                </div>
+                                <div class="inbox-title">{s.display_title()}</div>
+                                <div class="muted small ellipsis">
+                                    {s.machine.clone()}
+                                    {s.git_branch.clone().map(|b| format!(" · {b}"))}
+                                    {s.cwd.clone().map(|c| format!(" · {c}"))}
+                                </div>
+                                {s.last_state().map(|l| {
+                                    let (label, text) = (l.label, l.text.to_string());
+                                    view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }
+                                })}
+                                <div class="row">
+                                    {move || match here.with(|h| h.get(&id).copied()) {
+                                        Some(nid) => view! {
+                                            <button type="button" class="small" on:click=move |_| state.selection.set(Selection::Node(nid))>
+                                                "Show"
+                                            </button>
+                                        }.into_any(),
+                                        None => view! {
+                                            <button type="button" class="small" on:click={
+                                                let s2 = s2.clone();
+                                                move |_| place(state, viewport, &s2)
+                                            }>
+                                                "Place on desk"
+                                            </button>
+                                        }.into_any(),
+                                    }}
+                                    <button
+                                        type="button"
+                                        class="link small"
+                                        on:click=move |_| update_session(state, id, UpdateSession {
+                                            state: Some(if archived { SessionState::Ended } else { SessionState::Archived }),
+                                            ..Default::default()
+                                        })
+                                    >
+                                        {if archived { "Unarchive" } else { "Archive" }}
+                                    </button>
+                                </div>
+                            </li>
+                        }
+                    }
+                </For>
+            </ul>
         </aside>
     }
 }
@@ -153,7 +389,10 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
                     {s.machine.clone()}
                     {s.git_branch.clone().map(|b| format!(" · {b}"))}
                 </div>
-                {s.recap.clone().map(|r| { let t = r.clone(); view! { <div class="recap clamp" title=t>{r}</div> } })}
+                {s.last_state().map(|l| {
+                    let (label, text) = (l.label, l.text.to_string());
+                    view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }
+                })}
                 {(total > 0)
                     .then(|| {
                         view! {
@@ -198,15 +437,15 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                         <span class=state_class(s.state)>{s.state.as_str()}</span>
                         <span class="muted small">{move || format!("active {}", ago(at, now.get()))}</span>
                     </div>
-                    {s.recap.clone().map(|r| {
-                        let rat = s.recap_at;
+                    {s.last_state().map(|l| {
+                        let (label, text, rat) = (l.label, l.text.to_string(), l.at);
                         view! {
-                            <div class="recap">
+                            <div class="recap" class:message=label != "Last known state">
                                 <div class="recap-head">
-                                    "Last known state"
+                                    {label}
                                     {rat.map(|t| view! { <span>{move || format!(" · {}", ago(t, now.get()))}</span> })}
                                 </div>
-                                {r}
+                                {text}
                             </div>
                         }
                     })}
