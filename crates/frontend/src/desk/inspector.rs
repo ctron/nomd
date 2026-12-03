@@ -434,11 +434,10 @@ fn StartBox(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                 </select>
                 {move || match command() {
                     Some(c) => {
-                        let c2 = c.clone();
                         view! {
                             <div class="resume">
-                                <code>{c}</code>
-                                <button type="button" class="small" on:click=move |_| crate::util::copy_to_clipboard(&c2)>"Copy"</button>
+                                <code>{c.clone()}</code>
+                                <crate::util::CopyButton text=c />
                             </div>
                         }
                             .into_any()

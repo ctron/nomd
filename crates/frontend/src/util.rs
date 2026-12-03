@@ -33,6 +33,41 @@ pub fn copy_to_clipboard(text: &str) {
     let _ = window().navigator().clipboard().write_text(text);
 }
 
+/// A "Copy" button that says whether the copy worked.
+#[component]
+pub fn CopyButton(#[prop(into)] text: String) -> impl IntoView {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Copied {
+        Not,
+        Yes,
+        Failed,
+    }
+    let state = RwSignal::new(Copied::Not);
+    let copy = move |_| {
+        let promise = window().navigator().clipboard().write_text(&text);
+        leptos::task::spawn_local(async move {
+            let ok = wasm_bindgen_futures::JsFuture::from(promise).await.is_ok();
+            state.set(if ok { Copied::Yes } else { Copied::Failed });
+            set_timeout(move || state.set(Copied::Not), std::time::Duration::from_secs(2));
+        });
+    };
+    view! {
+        <button
+            type="button"
+            class="small copy"
+            class:copied=move || state.get() == Copied::Yes
+            class:copy-failed=move || state.get() == Copied::Failed
+            on:click=copy
+        >
+            {move || match state.get() {
+                Copied::Not => "Copy",
+                Copied::Yes => "Copied \u{2713}",
+                Copied::Failed => "Copy failed",
+            }}
+        </button>
+    }
+}
+
 /// The server URL as seen from the browser.
 pub fn origin() -> String {
     window().location().origin().unwrap_or_default()

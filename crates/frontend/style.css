@@ -216,6 +216,8 @@ table.list tr:last-child td { border-bottom: none; }
 .notice { border: 1px solid var(--accent); border-radius: 8px; padding: .3rem 1rem; margin: 1rem 0; }
 .resume { display: flex; align-items: center; gap: .5rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .3rem .3rem .3rem .6rem; }
 .resume code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.copy.copied { color: #2e9d5b; border-color: currentColor; }
+button.copy.copy-failed { color: var(--error); border-color: currentColor; }
 
 .pill.agent { background: #ece5ff; color: #5b3cc4; text-transform: none; }
 .pill.session-active { background: #dbe7ff; color: #1f4fbf; }
