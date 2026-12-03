@@ -157,8 +157,8 @@ fn is_nomd_hook(hook: &Value, agent: Agent) -> bool {
 
 /// Merge the nomd hooks into an agent's hook settings (Claude Code and Codex
 /// share the layout). Other settings and hooks are kept; an event + matcher
-/// that already calls nomd is left alone, so running it again adds only what
-/// newer versions need. Returns what was added (`Event` or `Event(matcher)`).
+/// that already calls nomd is left alone unless superseded by a broader hook.
+/// Returns what changed (`Event` or `Event(matcher)`).
 pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow::Result<Vec<String>> {
     let default = format!("nomd hook {}", agent.name());
     let template: Value = serde_json::from_str(&agent.hooks_template().replace(&default, command))?;
@@ -180,6 +180,25 @@ pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow:
             .with_context(|| format!("hooks.{event} in the settings is not a list"))?;
         for group in groups.as_array().expect("valid template") {
             let matcher = group.get("matcher");
+            if event == "PreToolUse" && matcher.is_none() {
+                let old_matcher = match agent {
+                    Agent::Claude => "AskUserQuestion",
+                    Agent::Codex => "request_user_input",
+                };
+                existing.retain_mut(|g| {
+                    if g.get("matcher").and_then(Value::as_str) == Some(old_matcher)
+                        && let Some(hs) = g.get_mut("hooks").and_then(Value::as_array_mut)
+                    {
+                        let before = hs.len();
+                        hs.retain(|h| !is_nomd_hook(h, agent));
+                        if hs.len() != before {
+                            added.push(format!("{event}({old_matcher})"));
+                            return !hs.is_empty();
+                        }
+                    }
+                    true
+                });
+            }
             let present = existing.iter().any(|g| {
                 g.get("matcher") == matcher
                     && g.get("hooks")
@@ -247,10 +266,10 @@ fn init(
     if added.is_empty() {
         println!("Hooks: already set up in {}", path.display());
     } else if dry_run {
-        println!("Hooks: would add {} to {}", added.join(", "), path.display());
+        println!("Hooks: would update {} in {}", added.join(", "), path.display());
     } else {
         write_json(&path, &settings)?;
-        println!("Hooks: added {} to {}", added.join(", "), path.display());
+        println!("Hooks: updated {} in {}", added.join(", "), path.display());
     }
 
     // MCP server
@@ -374,6 +393,22 @@ mod tests {
         assert!(merge_hooks(&mut s, Agent::Codex, "nomd hook codex").unwrap().is_empty());
         // Claude hooks are a separate set
         assert!(!is_nomd_hook(&json!({"command": "nomd hook codex"}), Agent::Claude));
+    }
+
+    #[test]
+    fn upgrades_legacy_question_hook_without_duplicating_it() {
+        let mut s = json!({"hooks": {"PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [
+            {"type": "command", "command": "nomd hook claude"},
+            {"type": "command", "command": "notify-send question"}
+        ]}]}});
+        merge_hooks(&mut s, Agent::Claude, "nomd hook claude").unwrap();
+        let groups = s["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0]["hooks"].as_array().unwrap().len(), 1);
+        assert_eq!(groups[0]["hooks"][0]["command"], "notify-send question");
+        assert_eq!(groups[1]["hooks"][0]["command"], "nomd hook claude");
+        assert!(groups[1].get("matcher").is_none());
+        assert!(merge_hooks(&mut s, Agent::Claude, "nomd hook claude").unwrap().is_empty());
     }
 
     #[test]

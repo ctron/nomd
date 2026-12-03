@@ -12,7 +12,7 @@ use sea_orm::{
     QuerySelect, Set, TransactionTrait,
     sea_query::{Expr, ExprTrait},
 };
-use nomd_common::text::{MAX_MESSAGE, MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
+use nomd_common::text::{MAX_ACTIVITY, MAX_MESSAGE, MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
 use std::collections::HashMap;
 
 const MAX_TODOS: usize = 200;
@@ -69,6 +69,7 @@ fn to_api(s: agent_session::Model, machine: String, todos: Vec<Todo>) -> Session
         title: s.title,
         summary: s.summary,
         last_prompt: s.last_prompt,
+        activity: s.activity,
         state: s.state.parse().unwrap_or_default(),
         resume_cmd: s.resume_cmd,
         started_at: s.started_at,
@@ -194,8 +195,18 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
         am.title = Set(Some(t));
     }
     if newer {
+        let activity = clip_opt(r.activity, MAX_ACTIVITY).or_else(|| {
+            if r.state == Some(SessionState::Waiting) {
+                clip_opt(r.last_message.clone(), MAX_ACTIVITY)
+            } else {
+                None
+            }
+        });
         if let Some(state) = r.state {
             am.state = Set(state.as_str().into());
+        }
+        if activity.is_some() || r.state.is_some() {
+            am.activity = Set(activity);
         }
         if let Some(v) = clip_opt(r.summary, MAX_SUMMARY) {
             am.summary = Set(Some(v));
@@ -292,6 +303,7 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateSession) -> Result<Sessio
     }
     if let Some(state) = upd.state {
         am.state = Set(state.as_str().into());
+        am.activity = Set(None);
     }
     if let Some(summary) = upd.summary {
         am.summary = Set(clip_opt(Some(summary), MAX_SUMMARY));

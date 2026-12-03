@@ -45,8 +45,11 @@ nomd: run `nomd agent init` again to add the newer ones.
   with matcher `TodoWrite`). If your Claude Code version uses a different todo
   tool, add its name to the matcher; any tool input with a `todos` array
   (`content` + `status`) is understood.
+- `PreToolUse` reports the tool in use without its arguments. The text of
+  `AskUserQuestion` follows `send_messages`. Rerun `nomd agent init claude`
+  to update an existing hook installation.
 - The last known state is Claude's recap (the summary shown when you return to
-  a session; `away_summary` entries in the transcript). Every hook call reads
+  a session; `away_summary` entries in the transcript). Session events read
   the newest one from the end of the transcript, so it reaches nomd with the
   next event (a notification, your next prompt, or the end of the session).
   Set `send_recaps = false` to keep recaps on the machine.

@@ -62,8 +62,8 @@ pub fn parse_todos(v: &Value) -> Option<Vec<Todo>> {
     )
 }
 
-/// Claude Code hooks: SessionStart, UserPromptSubmit, PostToolUse (todo
-/// list updates), Notification, Stop, SessionEnd, PreCompact.
+/// Claude Code hooks: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse
+/// (todo list updates and answered questions), Notification, Stop, SessionEnd, PreCompact.
 pub struct ClaudeCode;
 
 impl AgentAdapter for ClaudeCode {
@@ -98,15 +98,14 @@ impl AgentAdapter for ClaudeCode {
             }
             // the agent asks the user with its question tool; answered when it returns
             "PreToolUse" if is_question_tool(v) => {
-                r.state = Some(SessionState::Waiting);
-                r.event = Some("question".into());
+                asking(&mut r, v, opts);
             }
             "PostToolUse" if is_question_tool(v) => {
                 r.state = Some(SessionState::Active);
                 r.event = Some("answered".into());
             }
-            "PreToolUse" | "PostToolUse" => {
-                // only todo list updates are interesting
+            "PreToolUse" => tool_activity(&mut r, v)?,
+            "PostToolUse" => {
                 let todos = v.get("tool_input").and_then(|i| i.get("todos")).and_then(parse_todos)?;
                 r.state = Some(SessionState::Active);
                 r.todos = Some(todos);
@@ -116,6 +115,7 @@ impl AgentAdapter for ClaudeCode {
                 Some("permission_prompt") => {
                     r.state = Some(SessionState::Waiting);
                     r.event = Some("permission".into());
+                    r.activity = Some("Approval needed".into());
                 }
                 Some("elicitation_dialog" | "elicitation_url_dialog") => {
                     r.state = Some(SessionState::Waiting);
@@ -157,7 +157,7 @@ impl AgentAdapter for ClaudeCode {
     }
 }
 
-/// OpenAI Codex CLI hooks (0.124+): SessionStart, UserPromptSubmit,
+/// OpenAI Codex CLI hooks (0.124+): SessionStart, UserPromptSubmit, PreToolUse,
 /// PostToolUse (plan updates via `update_plan`), PermissionRequest, Stop,
 /// Interrupt, SessionEnd.
 pub struct Codex;
@@ -193,14 +193,14 @@ impl AgentAdapter for Codex {
             }
             // the agent asks the user (request_user_input); answered when it returns
             "PreToolUse" if is_question_tool(v) => {
-                r.state = Some(SessionState::Waiting);
-                r.event = Some("question".into());
+                asking(&mut r, v, opts);
             }
             "PostToolUse" if is_question_tool(v) => {
                 r.state = Some(SessionState::Active);
                 r.event = Some("answered".into());
             }
-            "PreToolUse" | "PostToolUse" => {
+            "PreToolUse" => tool_activity(&mut r, v)?,
+            "PostToolUse" => {
                 // the plan: {"explanation": .., "plan": [{"step": .., "status": ..}]}
                 let input = v.get("tool_input")?;
                 let todos = parse_todos(input.get("plan").or_else(|| input.get("todos"))?)?;
@@ -211,6 +211,7 @@ impl AgentAdapter for Codex {
             "PermissionRequest" => {
                 r.state = Some(SessionState::Waiting);
                 r.event = Some("permission".into());
+                r.activity = Some("Approval needed".into());
             }
             "Stop" => stopped(&mut r, v, opts),
             "Interrupt" => {
@@ -238,6 +239,30 @@ impl AgentAdapter for Codex {
 /// The agents' tools for asking the user a question (with choices).
 fn is_question_tool(v: &Value) -> bool {
     matches!(v.get("tool_name").and_then(Value::as_str), Some("AskUserQuestion" | "request_user_input"))
+}
+
+fn tool_activity(r: &mut SessionReport, v: &Value) -> Option<()> {
+    let tool = str_field(v, "tool_name")?;
+    r.state = Some(SessionState::Active);
+    r.activity = Some(match tool.as_str() {
+        "Bash" | "exec_command" => "Running a command".into(),
+        "Read" => "Reading a file".into(),
+        "Edit" | "Write" | "apply_patch" => "Editing files".into(),
+        "Grep" | "Glob" => "Searching files".into(),
+        "TodoWrite" | "update_plan" => "Updating the plan".into(),
+        _ => format!("Using {tool}"),
+    });
+    Some(())
+}
+
+fn asking(r: &mut SessionReport, v: &Value, opts: &HookOptions) {
+    r.state = Some(SessionState::Waiting);
+    r.event = Some("question".into());
+    if opts.send_messages
+        && let Some(questions) = v.pointer("/tool_input/questions").and_then(Value::as_array)
+    {
+        r.activity = Some(questions.iter().filter_map(|q| str_field(q, "question")).collect::<Vec<_>>().join("\n"));
+    }
 }
 
 /// End of a turn: waiting for an answer when the agent's last message ends
@@ -329,8 +354,10 @@ mod tests {
         assert_eq!(todos.len(), 3);
         assert_eq!(todos[1], Todo { content: "b".into(), status: TodoStatus::InProgress });
 
-        // other tools are not reported
+        // ordinary tool completions are ignored; the tool start reports its action
         assert!(parse(with(json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}))).is_none());
+        let r = parse(with(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}))).unwrap();
+        assert_eq!((r.state, r.activity.as_deref()), (Some(SessionState::Active), Some("Running a command")));
 
         assert_eq!(parse(with(json!({"hook_event_name": "Notification", "message": "needs permission"}))).unwrap().state, Some(SessionState::Waiting));
         assert_eq!(parse(with(json!({"hook_event_name": "Stop", "stop_hook_active": false}))).unwrap().state, Some(SessionState::Idle));
@@ -414,8 +441,14 @@ mod tests {
         assert_eq!((r.state, r.last_message.as_deref()), (Some(SessionState::Idle), Some("done")));
         assert_eq!(p(with("SessionEnd", json!({"reason": "other"}))).unwrap().state, Some(SessionState::Ended));
         assert!(p(with("SubagentStop", json!({}))).is_none());
-        let r = p(with("PreToolUse", json!({"tool_name": "request_user_input", "tool_input": {"questions": []}}))).unwrap();
+        let question = with("PreToolUse", json!({"tool_name": "request_user_input", "tool_input": {"questions": [{"question": "Which version?"}, {"question": "Which target?"}]}}));
+        let r = p(question.clone()).unwrap();
         assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Waiting), Some("question")));
+        assert_eq!(r.activity.as_deref(), Some("Which version?\nWhich target?"));
+        let quiet = HookOptions { send_prompts: true, send_messages: false };
+        assert_eq!(Codex.parse(&question, &quiet).unwrap().activity, None);
+        let r = p(with("PreToolUse", json!({"tool_name": "apply_patch", "tool_input": {"patch": "private"}}))).unwrap();
+        assert_eq!(r.activity.as_deref(), Some("Editing files"));
         let r = p(with("PostToolUse", json!({"tool_name": "request_user_input", "tool_input": {}, "tool_response": "a"}))).unwrap();
         assert_eq!(r.state, Some(SessionState::Active));
         let r = p(with("Stop", json!({"stop_hook_active": false, "last_assistant_message": "Which port should it use?"}))).unwrap();

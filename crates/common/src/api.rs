@@ -646,6 +646,9 @@ pub struct Session {
     pub title: Option<String>,
     pub summary: Option<String>,
     pub last_prompt: Option<String>,
+    /// What the agent is doing or asking about in its current state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
     pub state: SessionState,
     pub resume_cmd: Option<String>,
     pub started_at: DateTime<Utc>,
@@ -723,6 +726,9 @@ pub struct SessionReport {
     pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// Current action or question. A report that sets the state replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<SessionState>,
     /// Replaces the todo list when present
@@ -751,11 +757,12 @@ pub struct SessionReport {
 }
 
 impl SessionReport {
-    /// Cut free text (prompt, recap, message, summary) to the limits in [`crate::text`].
+    /// Cut free text to the limits in [`crate::text`].
     pub fn clip_text(&mut self) {
-        use crate::text::{MAX_MESSAGE, MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
+        use crate::text::{MAX_ACTIVITY, MAX_MESSAGE, MAX_PROMPT, MAX_RECAP, MAX_SUMMARY, clip};
         for (field, max) in [
             (&mut self.prompt, MAX_PROMPT),
+            (&mut self.activity, MAX_ACTIVITY),
             (&mut self.recap, MAX_RECAP),
             (&mut self.last_message, MAX_MESSAGE),
             (&mut self.summary, MAX_SUMMARY),

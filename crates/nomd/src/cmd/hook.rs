@@ -53,6 +53,7 @@ async fn handle(
             return Ok(());
         };
         if client.config.send_recaps
+            && r.event.is_some()
             && let Some((recap, at)) = adapter.recap(payload)
         {
             r.recap = Some(recap);

@@ -4,6 +4,8 @@
 
 /// Last prompt of a session.
 pub const MAX_PROMPT: usize = 2_000;
+/// Current tool activity or question waiting for an answer.
+pub const MAX_ACTIVITY: usize = 2_000;
 /// Claude Code recap ("last known state").
 pub const MAX_RECAP: usize = 20_000;
 /// The agent's last message.

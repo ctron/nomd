@@ -54,13 +54,14 @@ async fn machine_login_and_reports() {
 
     let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
         .set_json(json!({
-            "agent": "claude", "external_id": "abc", "event": "todos",
+            "agent": "claude", "external_id": "abc", "event": "todos", "activity": "Editing files",
             "todos": [{"content": "schema", "status": "completed"}, {"content": "api", "status": "in_progress"}, {"content": "ui"}]
         }))
         .to_request();
     let s2: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s2.id, s.id);
     assert_eq!(s2.todo_progress(), (1, 3));
+    assert_eq!(s2.activity.as_deref(), Some("Editing files"));
     assert_eq!(s2.title, s.title, "later prompts do not rename the session");
 
     // a late report from the offline queue does not override newer state
@@ -71,12 +72,20 @@ async fn machine_login_and_reports() {
     let s3: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s3.state, SessionState::Active);
     assert_eq!(s3.todos.len(), 3);
+    assert_eq!(s3.activity.as_deref(), Some("Editing files"));
 
     let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
         .set_json(json!({"agent": "claude", "external_id": "abc", "state": "ended", "event": "end"}))
         .to_request();
     let s4: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s4.state, SessionState::Ended);
+    assert_eq!(s4.activity, None);
+
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "waiting", "last_message": "Which suite?"}))
+        .to_request();
+    let waiting: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(waiting.activity.as_deref(), Some("Which suite?"));
 
     // the last message: kept until the next one, a late one does not replace it;
     // without a recap it is what the session shows once the agent stopped

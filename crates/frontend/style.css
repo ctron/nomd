@@ -259,9 +259,16 @@ button.copy.copy-failed { background: var(--error); color: white; }
 .node.session .node-head { align-items: center; }
 .node.session .node-title.ellipsis { display: block; }
 .node.session .node-head.compact { max-height: 1.2rem; overflow: hidden; }
+.node.session:has(.node-head.compact) { padding-block: .25rem; gap: .15rem; }
 .node.session .node-preview:not(:empty) { min-height: 2em; }
-.session-activity-preview { flex-shrink: 0; }
-.session-activity { line-height: 1.25; }
+.session-preview { flex-shrink: 0; }
+.session-preview-text {
+  line-height: 1.15; white-space: pre-line; overflow-wrap: anywhere;
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
+.session-preview-text.prompt { white-space: normal; }
+.node-head.compact ~ .session-preview .session-preview-text { -webkit-line-clamp: 2; }
+.node-head.compact ~ .session-preview .session-preview-text.action { -webkit-line-clamp: 1; }
 .progress { height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
 .progress .bar { height: 100%; background: #2fae5b; }
 

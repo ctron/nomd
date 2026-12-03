@@ -15,6 +15,7 @@ pub struct Model {
     pub title: Option<String>,
     pub summary: Option<String>,
     pub last_prompt: Option<String>,
+    pub activity: Option<String>,
     pub state: String,
     pub resume_cmd: Option<String>,
     pub started_at: ChronoDateTimeUtc,

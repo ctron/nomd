@@ -13,6 +13,7 @@ mod m0010_moved_links;
 mod m0011_card_starts;
 mod m0012_integrations;
 mod m0013_pinned_desks;
+mod m0014_session_activity;
 
 pub struct Migrator;
 
@@ -33,6 +34,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0011_card_starts::Migration),
             Box::new(m0012_integrations::Migration),
             Box::new(m0013_pinned_desks::Migration),
+            Box::new(m0014_session_activity::Migration),
         ]
     }
 }

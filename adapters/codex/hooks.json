@@ -7,7 +7,7 @@
       {"hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]}
     ],
     "PreToolUse": [
-      {"matcher": "request_user_input", "hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]}
     ],
     "PostToolUse": [
       {"matcher": "update_plan", "hooks": [{"type": "command", "command": "nomd hook codex", "timeout": 5}]},

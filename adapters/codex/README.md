@@ -42,12 +42,17 @@ Needs Codex CLI 0.124 or later (hooks).
 |---|---|
 | `SessionStart` | session active |
 | `UserPromptSubmit` | active; the first prompt names the session |
+| `PreToolUse` | current tool, or a question from `request_user_input` |
 | `PostToolUse` (matcher `update_plan`) | todo list (plan steps) |
 | `PermissionRequest` | waiting (for your approval) |
 | `Stop`, `Interrupt` | idle |
 | `SessionEnd` | ended |
 
 ## Notes
+
+- Rerun `nomd agent init codex` to update an existing hook installation.
+  Tool activity reports the tool name without arguments. Question text
+  follows `send_messages`.
 
 - `nomd hook codex` never fails or blocks Codex: it exits 0, gives up after the
   `timeout` of the client config, and queues reports while the server is
