@@ -453,6 +453,18 @@ string_enum!(SessionState {
     Archived = "archived",
 } default Active);
 
+impl SessionState {
+    /// For people: waiting means the agent needs the user (a question, a
+    /// permission), idle that its turn is finished. `Display` stays the wire
+    /// name, so it parses back (`--state`, the API).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Waiting => "needs input",
+            other => other.as_str(),
+        }
+    }
+}
+
 string_enum!(TodoStatus {
     Pending = "pending",
     InProgress = "in_progress",

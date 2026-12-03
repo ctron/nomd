@@ -96,6 +96,15 @@ impl AgentAdapter for ClaudeCode {
                     r.prompt = str_field(v, "prompt");
                 }
             }
+            // the agent asks the user with its question tool; answered when it returns
+            "PreToolUse" if is_question_tool(v) => {
+                r.state = Some(SessionState::Waiting);
+                r.event = Some("question".into());
+            }
+            "PostToolUse" if is_question_tool(v) => {
+                r.state = Some(SessionState::Active);
+                r.event = Some("answered".into());
+            }
             "PreToolUse" | "PostToolUse" => {
                 // only todo list updates are interesting
                 let todos = v.get("tool_input").and_then(|i| i.get("todos")).and_then(parse_todos)?;
@@ -103,17 +112,29 @@ impl AgentAdapter for ClaudeCode {
                 r.todos = Some(todos);
                 r.event = Some("todos".into());
             }
-            "Notification" => {
-                r.state = Some(SessionState::Waiting);
-                r.event = Some("notification".into());
-            }
-            "Stop" => {
-                r.state = Some(SessionState::Idle);
-                r.event = Some("stop".into());
-                if opts.send_messages {
-                    r.last_message = str_field(v, "last_assistant_message");
+            "Notification" => match str_field(v, "notification_type").as_deref() {
+                Some("permission_prompt") => {
+                    r.state = Some(SessionState::Waiting);
+                    r.event = Some("permission".into());
                 }
-            }
+                Some("elicitation_dialog" | "elicitation_url_dialog") => {
+                    r.state = Some(SessionState::Waiting);
+                    r.event = Some("elicitation".into());
+                }
+                Some("elicitation_complete" | "elicitation_response") => {
+                    r.state = Some(SessionState::Active);
+                    r.event = Some("answered".into());
+                }
+                // "idle_prompt" is a reminder of a finished turn (the state
+                // is already known from Stop); "auth_success" doesn't matter
+                Some(_) => return None,
+                // older versions don't tell the type
+                None => {
+                    r.state = Some(SessionState::Waiting);
+                    r.event = Some("notification".into());
+                }
+            },
+            "Stop" => stopped(&mut r, v, opts),
             "SubagentStop" => return None,
             "SessionEnd" => {
                 r.state = Some(SessionState::Ended);
@@ -170,6 +191,15 @@ impl AgentAdapter for Codex {
                     r.prompt = str_field(v, "prompt");
                 }
             }
+            // the agent asks the user (request_user_input); answered when it returns
+            "PreToolUse" if is_question_tool(v) => {
+                r.state = Some(SessionState::Waiting);
+                r.event = Some("question".into());
+            }
+            "PostToolUse" if is_question_tool(v) => {
+                r.state = Some(SessionState::Active);
+                r.event = Some("answered".into());
+            }
             "PreToolUse" | "PostToolUse" => {
                 // the plan: {"explanation": .., "plan": [{"step": .., "status": ..}]}
                 let input = v.get("tool_input")?;
@@ -182,13 +212,7 @@ impl AgentAdapter for Codex {
                 r.state = Some(SessionState::Waiting);
                 r.event = Some("permission".into());
             }
-            "Stop" => {
-                r.state = Some(SessionState::Idle);
-                r.event = Some("stop".into());
-                if opts.send_messages {
-                    r.last_message = str_field(v, "last_assistant_message");
-                }
-            }
+            "Stop" => stopped(&mut r, v, opts),
             "Interrupt" => {
                 r.state = Some(SessionState::Idle);
                 r.event = Some("interrupt".into());
@@ -209,6 +233,35 @@ impl AgentAdapter for Codex {
     fn reply(&self, v: &Value) -> Option<&'static str> {
         matches!(v.get("hook_event_name").and_then(Value::as_str), Some("Stop" | "SubagentStop")).then_some("{}")
     }
+}
+
+/// The agents' tools for asking the user a question (with choices).
+fn is_question_tool(v: &Value) -> bool {
+    matches!(v.get("tool_name").and_then(Value::as_str), Some("AskUserQuestion" | "request_user_input"))
+}
+
+/// End of a turn: waiting for an answer when the agent's last message ends
+/// with a question, otherwise idle (nothing more to do until the next prompt).
+fn stopped(r: &mut SessionReport, v: &Value, opts: &HookOptions) {
+    let message = str_field(v, "last_assistant_message");
+    if message.as_deref().is_some_and(ends_with_question) {
+        r.state = Some(SessionState::Waiting);
+        r.event = Some("question".into());
+    } else {
+        r.state = Some(SessionState::Idle);
+        r.event = Some("stop".into());
+    }
+    if opts.send_messages {
+        r.last_message = message;
+    }
+}
+
+/// Does the message end with a question? Its last line, without trailing
+/// markdown emphasis, closing brackets or quotes, ends with `?`.
+fn ends_with_question(message: &str) -> bool {
+    let last = message.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or_default();
+    last.trim_end_matches(['*', '_', '`', ')', ']', '"', '\'', '”', '’', ' '])
+        .ends_with(['?', '？'])
 }
 
 /// How much of the end of a transcript is searched for the latest recap.
@@ -291,6 +344,42 @@ mod tests {
     }
 
     #[test]
+    fn claude_waiting_or_idle() {
+        let ev = |extra: Value| {
+            let mut v = json!({"session_id": "s-1", "cwd": "/src/x"});
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            parse(v).map(|r| (r.state, r.event))
+        };
+        let waiting = |e: &str| Some((Some(SessionState::Waiting), Some(e.to_string())));
+        let note = |t: &str| ev(json!({"hook_event_name": "Notification", "notification_type": t, "message": "x"}));
+        assert_eq!(note("permission_prompt"), waiting("permission"));
+        assert_eq!(note("elicitation_dialog"), waiting("elicitation"));
+        assert_eq!(note("elicitation_complete"), Some((Some(SessionState::Active), Some("answered".into()))));
+        // the reminder a minute after a finished turn doesn't make it waiting
+        assert_eq!(note("idle_prompt"), None);
+        assert_eq!(note("auth_success"), None);
+
+        let ask = json!({"tool_name": "AskUserQuestion", "tool_input": {"questions": []}});
+        let mut pre = ask.clone();
+        pre["hook_event_name"] = json!("PreToolUse");
+        assert_eq!(ev(pre), waiting("question"));
+        let mut post = ask;
+        post["hook_event_name"] = json!("PostToolUse");
+        assert_eq!(ev(post), Some((Some(SessionState::Active), Some("answered".into()))));
+
+        let stop = |m: &str| ev(json!({"hook_event_name": "Stop", "last_assistant_message": m}));
+        assert_eq!(stop("Shall I commit?"), waiting("question"));
+        assert_eq!(stop("Done.\n\n**Which one do you prefer?**\n"), waiting("question"));
+        assert_eq!(stop("Is it (a) or (b?)"), waiting("question"));
+        assert_eq!(stop("What does `x?` do: it unwraps."), Some((Some(SessionState::Idle), Some("stop".into()))));
+        assert_eq!(stop("All tests pass."), Some((Some(SessionState::Idle), Some("stop".into()))));
+        // detected even when messages aren't sent
+        let quiet = HookOptions { send_prompts: true, send_messages: false };
+        let r = ClaudeCode.parse(&json!({"session_id": "s", "hook_event_name": "Stop", "last_assistant_message": "OK?"}), &quiet).unwrap();
+        assert_eq!((r.state, r.last_message), (Some(SessionState::Waiting), None));
+    }
+
+    #[test]
     fn codex_session_lifecycle() {
         let p = |v: Value| Codex.parse(&v, &OPTS);
         let base = |event: &str| json!({
@@ -325,6 +414,12 @@ mod tests {
         assert_eq!((r.state, r.last_message.as_deref()), (Some(SessionState::Idle), Some("done")));
         assert_eq!(p(with("SessionEnd", json!({"reason": "other"}))).unwrap().state, Some(SessionState::Ended));
         assert!(p(with("SubagentStop", json!({}))).is_none());
+        let r = p(with("PreToolUse", json!({"tool_name": "request_user_input", "tool_input": {"questions": []}}))).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Waiting), Some("question")));
+        let r = p(with("PostToolUse", json!({"tool_name": "request_user_input", "tool_input": {}, "tool_response": "a"}))).unwrap();
+        assert_eq!(r.state, Some(SessionState::Active));
+        let r = p(with("Stop", json!({"stop_hook_active": false, "last_assistant_message": "Which port should it use?"}))).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Waiting), Some("question")));
 
         assert_eq!(Codex.reply(&base("Stop")), Some("{}"));
         assert_eq!(Codex.reply(&base("UserPromptSubmit")), None);

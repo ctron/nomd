@@ -2,8 +2,13 @@
 
 Reports Codex sessions to nomd: session start/end, prompts (used for the
 title), the plan (`update_plan`) as the todo list, and whether Codex is working,
-waiting for your approval, or done. nomd stores how to resume the session
+waiting for you (an approval, a question), or idle. nomd stores how to resume the session
 (`codex resume <id>`) and where it ran.
+
+"Waiting for you" (shown as *needs input*) means a permission prompt, a
+question asked with the agent's question tool, or a turn that ends with a
+question; a finished turn without one is *idle*. Hooks installed by an older
+nomd: run `nomd agent init` again to add the newer ones.
 
 Needs Codex CLI 0.124 or later (hooks).
 

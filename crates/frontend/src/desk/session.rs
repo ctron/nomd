@@ -115,7 +115,7 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>, open: RwSignal<bool
                                     >
                                         <div class="inbox-head">
                                             <span class="pill agent">{s.agent.clone()}</span>
-                                            <span class=state_class(s.state)>{s.state.as_str()}</span>
+                                            <span class=state_class(s.state)>{s.state.label()}</span>
                                             <span class="muted small">
                                                 {move || ago(s2.last_activity_at, now.get())}
                                             </span>
@@ -301,7 +301,7 @@ pub fn SessionBrowser(state: DeskState, viewport: RwSignal<Viewport>) -> impl In
                             <li class:unseen=!seen>
                                 <div class="inbox-head">
                                     <span class="pill agent">{s.agent.clone()}</span>
-                                    <span class=state_class(s.state)>{s.state.as_str()}</span>
+                                    <span class=state_class(s.state)>{s.state.label()}</span>
                                     <span class="muted small">{move || ago(at, now.get())}</span>
                                     <span class="spacer"></span>
                                     <button
@@ -383,7 +383,7 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
             view! {
                 <div class="node-head">
                     <span class="pill agent">{s.agent.clone()}</span>
-                    <span class=state_class(s.state) title="Agent state">{s.state.as_str()}</span>
+                    <span class=state_class(s.state) title="Agent state">{s.state.label()}</span>
                     {move || {
                         let st = node.with(|n| n.status);
                         (st != NodeStatus::Todo).then(|| view! {
@@ -448,7 +448,7 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             view! {
                     <div class="row wrap">
                         <span class="pill agent">{s.agent.clone()}</span>
-                        <span class=state_class(s.state)>{s.state.as_str()}</span>
+                        <span class=state_class(s.state)>{s.state.label()}</span>
                         <span class="muted small">{move || format!("active {}", ago(at, now.get()))}</span>
                     </div>
                     {s.last_state().map(|l| {

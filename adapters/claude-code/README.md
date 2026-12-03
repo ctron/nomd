@@ -1,8 +1,13 @@
 # Claude Code → nomd
 
 Reports Claude Code sessions to nomd: session start/end, prompts (used for the
-title), the todo list, and whether Claude is working, waiting for you, or done.
+title), the todo list, and whether Claude is working, waiting for you, or idle.
 nomd stores how to resume the session (`claude --resume <id>`) and where it ran.
+
+"Waiting for you" (shown as *needs input*) means a permission prompt, a
+question asked with the agent's question tool, or a turn that ends with a
+question; a finished turn without one is *idle*. Hooks installed by an older
+nomd: run `nomd agent init` again to add the newer ones.
 
 ## Setup
 

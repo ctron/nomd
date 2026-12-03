@@ -156,8 +156,9 @@ fn is_nomd_hook(hook: &Value, agent: Agent) -> bool {
 }
 
 /// Merge the nomd hooks into an agent's hook settings (Claude Code and Codex
-/// share the layout). Other settings and hooks are kept; events that already
-/// call nomd are left alone. Returns the events that were added.
+/// share the layout). Other settings and hooks are kept; an event + matcher
+/// that already calls nomd is left alone, so running it again adds only what
+/// newer versions need. Returns what was added (`Event` or `Event(matcher)`).
 pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow::Result<Vec<String>> {
     let default = format!("nomd hook {}", agent.name());
     let template: Value = serde_json::from_str(&agent.hooks_template().replace(&default, command))?;
@@ -177,14 +178,21 @@ pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow:
             .or_insert_with(|| Value::Array(vec![]))
             .as_array_mut()
             .with_context(|| format!("hooks.{event} in the settings is not a list"))?;
-        let present = existing.iter().any(|g| {
-            g.get("hooks")
-                .and_then(Value::as_array)
-                .is_some_and(|hs| hs.iter().any(|h| is_nomd_hook(h, agent)))
-        });
-        if !present {
-            existing.extend(groups.as_array().expect("valid template").iter().cloned());
-            added.push(event.clone());
+        for group in groups.as_array().expect("valid template") {
+            let matcher = group.get("matcher");
+            let present = existing.iter().any(|g| {
+                g.get("matcher") == matcher
+                    && g.get("hooks")
+                        .and_then(Value::as_array)
+                        .is_some_and(|hs| hs.iter().any(|h| is_nomd_hook(h, agent)))
+            });
+            if !present {
+                existing.push(group.clone());
+                added.push(match matcher.and_then(Value::as_str) {
+                    Some(m) => format!("{event}({m})"),
+                    None => event.clone(),
+                });
+            }
         }
     }
     Ok(added)
@@ -302,7 +310,7 @@ mod tests {
     fn merge_into_empty() {
         let mut s = json!({});
         let added = merge_hooks(&mut s, Agent::Claude, "nomd hook claude").unwrap();
-        assert_eq!(added.len(), 6);
+        assert_eq!(added.len(), 8);
         assert_eq!(
             s["hooks"]["PostToolUse"][0]["matcher"],
             json!("TodoWrite")
@@ -322,7 +330,7 @@ mod tests {
             }
         });
         let added = merge_hooks(&mut s, Agent::Claude, "/opt/nomd --config /x.toml hook claude").unwrap();
-        assert_eq!(added.len(), 6);
+        assert_eq!(added.len(), 8);
         assert_eq!(s["model"], json!("opus"));
         let stop = s["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2);
@@ -335,6 +343,15 @@ mod tests {
         // key order is preserved
         let keys: Vec<&String> = s.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["model", "hooks"]);
+
+        // hooks installed by an older version get the newer ones added
+        let mut old = json!({"hooks": {"PostToolUse": [
+            {"matcher": "TodoWrite", "hooks": [{"type": "command", "command": "nomd hook claude"}]}
+        ]}});
+        let added = merge_hooks(&mut old, Agent::Claude, "nomd hook claude").unwrap();
+        assert!(added.contains(&"PostToolUse(AskUserQuestion)".to_string()));
+        assert!(!added.contains(&"PostToolUse(TodoWrite)".to_string()));
+        assert_eq!(old["hooks"]["PostToolUse"].as_array().unwrap().len(), 2);
     }
 
     #[test]
@@ -350,7 +367,7 @@ mod tests {
             {"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook codex"}]}
         ]}});
         let added = merge_hooks(&mut s, Agent::Codex, "nomd hook codex").unwrap();
-        assert_eq!(added.len(), 7);
+        assert_eq!(added.len(), 9);
         assert_eq!(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"], json!("rtk hook codex"));
         assert_eq!(s["hooks"]["PostToolUse"][0]["matcher"], json!("update_plan"));
         assert_eq!(s["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], json!(3));

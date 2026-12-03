@@ -82,7 +82,7 @@ pub fn SessionList() -> impl IntoView {
                                                     view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }
                                                 })}
                                             </td>
-                                            <td><span class=state_class(s.state)>{s.state.as_str()}</span></td>
+                                            <td><span class=state_class(s.state)>{s.state.label()}</span></td>
                                             <td>{s.machine.clone()}</td>
                                             <td class="mono small">{s.git_branch.clone()}</td>
                                             <td>{(total > 0).then(|| format!("{done}/{total}"))}</td>
