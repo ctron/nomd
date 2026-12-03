@@ -36,7 +36,24 @@ pub fn DeskPage() -> impl IntoView {
 #[component]
 fn DeskView(desk_id: i64) -> impl IntoView {
     let state = DeskState::new(desk_id);
-    let viewport = RwSignal::new(Viewport::default());
+    let viewport_key = format!("nomd.desk.{desk_id}.viewport");
+    let storage = window().local_storage().ok().flatten();
+    let saved = storage
+        .as_ref()
+        .and_then(|storage| storage.get_item(&viewport_key).ok().flatten())
+        .and_then(|json| Viewport::from_saved(&json));
+    let viewport = RwSignal::new(saved.unwrap_or_default());
+    if let Some(storage) = storage {
+        Effect::watch(
+            move || viewport.get(),
+            move |current, _, _| {
+                if let Ok(json) = serde_json::to_string(current) {
+                    let _ = storage.set_item(&viewport_key, &json);
+                }
+            },
+            false,
+        );
+    }
     let connect_kind = RwSignal::new(EdgeKind::DependsOn);
     let status = RwSignal::new(LiveStatus::Connecting);
     let show_inbox = RwSignal::new(false);

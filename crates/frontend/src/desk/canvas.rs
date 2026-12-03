@@ -9,14 +9,25 @@ use leptos::{ev, html, prelude::*, task::spawn_local};
 use nomd_common::{
     api::{EdgeKind, NewEdge, NewNode, Node, NodeKind, NodeStatus, UpdateNode},
 };
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsCast;
 use web_sys::Element;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+const MIN_ZOOM: f64 = 0.2;
+const MAX_ZOOM: f64 = 2.5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Viewport {
     pub px: f64,
     pub py: f64,
     pub zoom: f64,
+}
+
+impl Viewport {
+    pub fn from_saved(json: &str) -> Option<Self> {
+        let viewport: Self = serde_json::from_str(json).ok()?;
+        (MIN_ZOOM..=MAX_ZOOM).contains(&viewport.zoom).then_some(viewport)
+    }
 }
 
 impl Default for Viewport {
@@ -340,7 +351,7 @@ pub fn Canvas(
         let r = el.get_bounding_client_rect();
         let (sx, sy) = (ev.client_x() as f64 - r.left(), ev.client_y() as f64 - r.top());
         viewport.update(|v| {
-            let zoom = (v.zoom * (-ev.delta_y() * 0.0015).exp()).clamp(0.2, 2.5);
+            let zoom = (v.zoom * (-ev.delta_y() * 0.0015).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
             // keep the point under the cursor fixed
             v.px = sx - (sx - v.px) * zoom / v.zoom;
             v.py = sy - (sy - v.py) * zoom / v.zoom;
