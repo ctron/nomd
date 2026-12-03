@@ -170,22 +170,28 @@ pub struct ClientConfig {
 pub struct AgentConfig {
     /// Template of the resume command; `{session_id}` is replaced.
     pub resume_cmd: String,
+    /// Template to start a new session for a card (`nomd start`): `{prompt}`
+    /// is replaced by the (quoted) first prompt, `{session_id}` by a new
+    /// session id if the agent can be given one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_cmd: Option<String>,
 }
 
 impl Default for ClientConfig {
     fn default() -> Self {
         let agents = [
-            ("claude", "claude --resume {session_id}"),
-            ("opencode", "opencode --session {session_id}"),
-            ("codex", "codex resume {session_id}"),
-            ("vibe", "vibe --resume {session_id}"),
+            ("claude", "claude --resume {session_id}", Some("claude --session-id {session_id} {prompt}")),
+            ("opencode", "opencode --session {session_id}", None),
+            ("codex", "codex resume {session_id}", Some("codex {prompt}")),
+            ("vibe", "vibe --resume {session_id}", None),
         ]
         .into_iter()
-        .map(|(k, v)| {
+        .map(|(k, resume, start)| {
             (
                 k.to_string(),
                 AgentConfig {
-                    resume_cmd: v.to_string(),
+                    resume_cmd: resume.to_string(),
+                    start_cmd: start.map(str::to_string),
                 },
             )
         })
@@ -223,14 +229,18 @@ send_recaps = true
 # Send the agent's last message when it stops (shown when there is no recap)
 send_messages = true
 
+# start_cmd: how `nomd start <card>` starts a session ({prompt}: the first
+# prompt, {session_id}: a new session id, for agents that accept one)
 [agents.claude]
 resume_cmd = "claude --resume {session_id}"
+start_cmd = "claude --session-id {session_id} {prompt}"
 
 [agents.opencode]
 resume_cmd = "opencode --session {session_id}"
 
 [agents.codex]
 resume_cmd = "codex resume {session_id}"
+start_cmd = "codex {prompt}"
 
 [agents.vibe]
 resume_cmd = "vibe --resume {session_id}"

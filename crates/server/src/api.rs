@@ -4,7 +4,7 @@ use crate::{AppState, auth::AuthUser, error::ApiError, service};
 use actix_web::{FromRequest, HttpRequest, HttpResponse, dev::Payload, web};
 use crate::auth::Via;
 use nomd_common::api::{
-    MoveNode, NewDesk, NewEdge, NewNode, NewRef, NewToken, ORIGIN_HEADER, SessionReport, UpdateDesk,
+    MoveNode, NewDesk, NewEdge, NewNode, NewRef, NewStart, NewToken, ORIGIN_HEADER, SessionReport, UpdateDesk,
     UpdateNode, UpdateSession,
 };
 use std::future::{Ready, ready};
@@ -31,6 +31,7 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
             .route(web::delete().to(delete_node)),
     )
     .route("/nodes/{id}/move", web::post().to(move_node))
+    .route("/nodes/{id}/start", web::post().to(start_node))
     .route("/edges/{id}", web::delete().to(delete_edge))
     .route("/nodes/{id}/refs", web::post().to(create_ref))
     .route("/refs/{id}", web::delete().to(delete_ref))
@@ -213,6 +214,21 @@ async fn update_session(
 async fn delete_session(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {
     service::sessions::delete(&ctx(&state, &user, o), *id).await?;
     Ok(HttpResponse::NoContent().finish())
+}
+
+/// `nomd start`: from a machine, like reports.
+async fn start_node(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    id: web::Path<i64>,
+    body: web::Json<NewStart>,
+) -> Res {
+    let Via::Token { machine_id: Some(machine_id), .. } = user.via else {
+        return Err(ApiError::BadRequest("starting needs a machine token (`nomd login`)".into()));
+    };
+    let t = service::starts::create(&ctx(&state, &user, o), machine_id, *id, body.into_inner()).await?;
+    Ok(HttpResponse::Ok().json(t))
 }
 
 /// Reports come from machines: the token determines the machine.

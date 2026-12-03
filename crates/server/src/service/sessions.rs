@@ -116,7 +116,7 @@ pub async fn get(ctx: &Ctx<'_>, id: i64) -> Result<Session, ApiError> {
 }
 
 /// Apply a report from an agent running on `machine_id`.
-pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<Session, ApiError> {
+pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Result<Session, ApiError> {
     let agent = valid_agent(&r.agent)?;
     let external_id = r.external_id.trim();
     if external_id.is_empty() || external_id.len() > 200 {
@@ -126,6 +126,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
         return Err(ApiError::BadRequest("too many todos".into()));
     }
 
+    let start_token = r.start_token.take();
     let now = Utc::now();
     let at = std::cmp::min(r.at.unwrap_or(now), now);
     let prompt = clip_opt(r.prompt, MAX_PROMPT);
@@ -249,6 +250,9 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, r: SessionReport) -> Result<
     txn.commit().await?;
     machines::touch(ctx.db, machine_id).await?;
 
+    // a session started for a card (`nomd start`) takes the card
+    super::starts::claim(ctx, machine_id, &s, start_token.as_deref()).await?;
+
     let session = get(ctx, s.id).await?;
     ctx.publish(Change::Session(Box::new(session.clone())));
     Ok(session)
@@ -323,7 +327,30 @@ pub async fn mark_seen(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Delete a session; session nodes showing it become plain tasks.
+/// Back into the session inbox, if no card shows the session anymore.
+pub async fn unsee_if_unplaced(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
+    let placed = node::Entity::find().filter(node::Column::SessionId.eq(id)).one(ctx.db).await?.is_some();
+    let Some(s) = agent_session::Entity::find_by_id(id)
+        .filter(agent_session::Column::UserId.eq(ctx.user_id))
+        .one(ctx.db)
+        .await?
+    else {
+        return Ok(());
+    };
+    if placed || s.seen_at.is_none() {
+        return Ok(());
+    }
+    let version = s.version;
+    let mut am: agent_session::ActiveModel = s.into();
+    am.seen_at = Set(None);
+    am.version = Set(version + 1);
+    am.update(ctx.db).await?;
+    ctx.publish(Change::Session(Box::new(get(ctx, id).await?)));
+    Ok(())
+}
+
+/// Delete a session; cards made from it become plain tasks, other cards
+/// showing it keep their kind.
 pub async fn delete(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
     agent_session::Entity::find_by_id(id)
         .filter(agent_session::Column::UserId.eq(ctx.user_id))
@@ -337,9 +364,15 @@ pub async fn delete(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
         .into_tuple()
         .all(ctx.db)
         .await?;
+    // cards made from the session become tasks, the others keep their kind
+    node::Entity::update_many()
+        .col_expr(node::Column::Kind, Expr::value(NodeKind::Task.as_str()))
+        .filter(node::Column::SessionId.eq(id))
+        .filter(node::Column::Kind.eq(NodeKind::Session.as_str()))
+        .exec(ctx.db)
+        .await?;
     node::Entity::update_many()
         .col_expr(node::Column::SessionId, Expr::value(None::<i64>))
-        .col_expr(node::Column::Kind, Expr::value(NodeKind::Task.as_str()))
         .col_expr(node::Column::Version, Expr::col(node::Column::Version).add(1))
         .filter(node::Column::SessionId.eq(id))
         .exec(ctx.db)

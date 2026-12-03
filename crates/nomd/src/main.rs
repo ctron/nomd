@@ -54,6 +54,21 @@ enum Command {
     /// Set up coding agents to report to nomd
     #[command(subcommand)]
     Agent(cmd::agent::AgentCmd),
+    /// Start an agent session for a card, in the current directory; the card
+    /// becomes the session's card
+    Start {
+        /// Card id (shown in the web UI's side panel)
+        card: i64,
+        /// Agent to start (its `start_cmd` in the client config is used)
+        #[arg(long, value_parser = agent_parser())]
+        agent: nomd_common::api::StartAgent,
+        /// Start even if the card has a session, or one is just starting
+        #[arg(long)]
+        force: bool,
+        /// Only print the command
+        #[arg(long)]
+        print: bool,
+    },
     /// Resume a session in its directory (or print how to, on another machine)
     Resume {
         /// Session id (see `nomd sessions` or the web UI)
@@ -62,6 +77,13 @@ enum Command {
         #[arg(long)]
         print: bool,
     },
+}
+
+/// `--agent`: one of the agents that can be started.
+fn agent_parser() -> impl clap::builder::TypedValueParser<Value = nomd_common::api::StartAgent> {
+    use clap::builder::TypedValueParser;
+    let names: Vec<&'static str> = nomd_common::api::StartAgent::ALL.iter().map(|a| a.as_str()).collect();
+    clap::builder::PossibleValuesParser::new(names).map(|s| s.parse().expect("listed as possible value"))
 }
 
 fn main() -> anyhow::Result<()> {
@@ -83,6 +105,7 @@ fn main() -> anyhow::Result<()> {
             let c = client::Client::new(client::load_config(&path)?)?;
             client::mcp::serve(c).await
         }),
+        Command::Start { card, agent, force, print } => rt.block_on(cmd::start::run(cli.config, card, agent, force, print)),
         Command::Resume { id, print } => rt.block_on(cmd::resume::run(cli.config, id, print)),
     }
 }

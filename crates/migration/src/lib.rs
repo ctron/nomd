@@ -10,6 +10,7 @@ mod m0007_session_seen;
 mod m0008_portals;
 mod m0009_hidden;
 mod m0010_moved_links;
+mod m0011_card_starts;
 
 pub struct Migrator;
 
@@ -27,6 +28,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0008_portals::Migration),
             Box::new(m0009_hidden::Migration),
             Box::new(m0010_moved_links::Migration),
+            Box::new(m0011_card_starts::Migration),
         ]
     }
 }

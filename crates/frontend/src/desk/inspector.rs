@@ -3,7 +3,7 @@
 use super::state::{DeskState, Selection};
 use crate::api;
 use leptos::{prelude::*, task::spawn_local};
-use nomd_common::api::{EdgeKind, Node, NodeKind, NodeStatus, UpdateNode};
+use nomd_common::api::{StartAgent, EdgeKind, Node, NodeKind, NodeStatus, UpdateNode};
 
 #[component]
 pub fn Inspector(state: DeskState) -> impl IntoView {
@@ -135,7 +135,8 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
 
     view! {
         <aside class="inspector">
-            {initial.session_id.map(|sid| view! { <super::session::SessionDetails state session_id=sid /> })}
+            // follows the card: it becomes a session card when its session reports
+            {move || node.with(|n| n.session_id).map(|sid| view! { <super::session::SessionDetails state session_id=sid /> })}
             <form on:submit=move |ev| {
                 ev.prevent_default();
                 save();
@@ -235,6 +236,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                     ></textarea>
                 </label>
                 <super::refs::RefEditor state node_id=id />
+                {move || node.with(|n| n.session_id.is_none()).then(|| view! { <StartBox state node /> })}
                 {move || stale().then(|| view! { <div class="warn">"Changed elsewhere since you started editing."</div> })}
                 <div class="row">
                     <button type="submit" disabled=move || !dirty.get() || saving.get()>"Save"</button>
@@ -377,5 +379,75 @@ fn HideButton(
         >
             {move || if hidden() { "Unhide" } else { "Hide" }}
         </button>
+    }
+}
+
+const AGENT_KEY: &str = "nomd.start_agent";
+
+/// The agent chosen last time (no default: the user picks one).
+fn remembered_agent() -> Option<StartAgent> {
+    window().local_storage().ok().flatten()?.get_item(AGENT_KEY).ok().flatten()?.parse().ok()
+}
+
+/// How to start an agent session for this card (it then becomes the
+/// session's card).
+#[component]
+fn StartBox(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
+    let id = node.with_untracked(|n| n.id);
+    let agent = RwSignal::new(remembered_agent());
+    let choose = move |ev: leptos::ev::Event| {
+        let v = event_target_value(&ev).parse::<StartAgent>().ok();
+        if let (Some(a), Ok(Some(ls))) = (v, window().local_storage()) {
+            let _ = ls.set_item(AGENT_KEY, a.as_str());
+        }
+        agent.set(v);
+    };
+    // the directory of a connected session card, if there is one
+    let dir = move || {
+        let others: Vec<i64> = state.edges.with(|m| {
+            m.values()
+                .filter_map(|e| if e.from == id { Some(e.to) } else if e.to == id { Some(e.from) } else { None })
+                .collect()
+        });
+        others.into_iter().find_map(|o| {
+            let n = state.node(o)?.get();
+            state.session_of(&n)?.cwd
+        })
+    };
+    let command = move || {
+        let a = agent.get()?;
+        let start = format!("nomd start {id} --agent {a}");
+        Some(match dir() {
+            Some(d) => format!("cd {} && {start}", crate::util::sh_quote(&d)),
+            None => start,
+        })
+    };
+    view! {
+        <div class="start-box">
+            <span class="field-label">"Start an agent session"</span>
+            <div class="start-row">
+                <select on:change=choose prop:value=move || agent.get().map(|a| a.as_str()).unwrap_or("")>
+                    <option value="" disabled>"agent…"</option>
+                    {StartAgent::ALL.iter().map(|a| view! { <option value=a.as_str()>{a.as_str()}</option> }).collect_view()}
+                </select>
+                {move || match command() {
+                    Some(c) => {
+                        let c2 = c.clone();
+                        view! {
+                            <div class="resume">
+                                <code>{c}</code>
+                                <button type="button" class="small" on:click=move |_| crate::util::copy_to_clipboard(&c2)>"Copy"</button>
+                            </div>
+                        }
+                            .into_any()
+                    }
+                    None => view! { <span class="muted small">"Pick the agent to start."</span> }.into_any(),
+                }}
+            </div>
+            <p class="muted small">
+                "Run it in the project's directory. The card becomes the session's card and is set to doing. "
+                "You can also drag a running session from the Sessions list onto this card."
+            </p>
+        </div>
     }
 }

@@ -9,7 +9,7 @@ use anyhow::{Context, anyhow, bail};
 use nomd_common::{
     api::{
         CreatedToken, Desk, DeskSnapshot, Edge, ErrorBody, MachineLogin, NewEdge, NewNode, NewRef,
-        Node, Ref, Session, SessionReport, UpdateNode,
+        NewStart, Node, Ref, Session, SessionReport, StartTicket, UpdateNode,
     },
     config::{self as cfg, ClientConfig},
 };
@@ -37,6 +37,14 @@ impl std::fmt::Display for SendError {
             Self::Rejected(e) => write!(f, "rejected: {e:#}"),
         }
     }
+}
+
+/// Quote for a POSIX shell.
+pub fn sh_quote(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+=:@,".contains(c)) {
+        return s.to_string();
+    }
+    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 pub fn config_path(explicit: Option<PathBuf>) -> PathBuf {
@@ -167,6 +175,11 @@ impl Client {
         self.send(reqwest::Method::PATCH, &format!("/api/nodes/{id}"), upd).await
     }
 
+    /// Announce a session about to be started for a card (`nomd start`).
+    pub async fn start(&self, card: i64, new: &NewStart) -> anyhow::Result<StartTicket> {
+        self.send(reqwest::Method::POST, &format!("/api/nodes/{card}/start"), new).await
+    }
+
     pub async fn create_edge(&self, desk: i64, new: &NewEdge) -> anyhow::Result<Edge> {
         self.send(reqwest::Method::POST, &format!("/api/desks/{desk}/edges"), new).await
     }
@@ -212,5 +225,18 @@ impl Client {
             .agents
             .get(agent)
             .map(|a| a.resume_cmd.replace("{session_id}", session_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sh_quote;
+
+    #[test]
+    fn quoting() {
+        assert_eq!(sh_quote("/src/nomd"), "/src/nomd");
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("it's"), r"'it'\''s'");
+        assert_eq!(sh_quote(""), "''");
     }
 }

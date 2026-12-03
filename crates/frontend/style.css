@@ -354,3 +354,16 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 .inspector .row { flex-wrap: wrap; }
 .inspector .row :is(button, a.button) { white-space: nowrap; }
 
+
+/* starting an agent session from a card */
+.start-box { display: flex; flex-direction: column; gap: .4rem; border-top: 1px solid var(--border); padding-top: .7rem; }
+.start-box select { font: inherit; padding: .3rem .4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
+.start-row { display: flex; flex-direction: column; align-items: stretch; gap: .4rem; }
+.start-row select { align-self: flex-start; }
+.start-box p { margin: 0; }
+/* a session from the inbox dragged over a card that can take it */
+.inbox li[draggable="true"] { cursor: grab; }
+.node.session-drop { outline: 3px solid #8b6cf0; outline-offset: 2px; }
+/* many pills (agent, state, status, kind): wrap instead of overflowing; the time stays on the right */
+.node.session .node-head { flex-wrap: wrap; row-gap: .2rem; }
+.node.session .node-head > .muted { white-space: nowrap; margin-left: auto; }

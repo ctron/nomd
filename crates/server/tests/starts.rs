@@ -1,0 +1,150 @@
+mod common;
+
+use actix_web::{App, http::StatusCode, test};
+use nomd_common::api::*;
+use nomd_server::configure;
+use serde_json::{Value, json};
+
+macro_rules! app {
+    ($state:expr) => {
+        test::init_service(App::new().app_data($state.clone()).configure(configure)).await
+    };
+}
+
+fn auth(token: &str) -> (&'static str, String) {
+    ("authorization", format!("Bearer {token}"))
+}
+
+macro_rules! call {
+    ($app:expr, $method:ident, $tok:expr, $uri:expr, $body:expr) => {{
+        let req = test::TestRequest::$method().uri(&$uri).insert_header(auth($tok)).set_json($body).to_request();
+        test::call_service(&$app, req).await
+    }};
+}
+
+macro_rules! json_of {
+    ($app:expr, $method:ident, $tok:expr, $uri:expr, $body:expr) => {{
+        let req = test::TestRequest::$method().uri(&$uri).insert_header(auth($tok)).set_json($body).to_request();
+        test::call_and_read_body_json(&$app, req).await
+    }};
+}
+
+macro_rules! machine {
+    ($app:expr, $user:expr, $pw:expr, $name:expr) => {{
+        let c: CreatedToken = json_of!($app, post, "", "/api/auth/machine-login",
+            json!({"username": $user, "password": $pw, "machine": $name}));
+        c.secret
+    }};
+}
+
+const SID: &str = "6f1c2a8e-0b4d-4c1e-9a7b-3d2e1f0a9b8c";
+
+#[actix_web::test]
+async fn starting_a_session_for_a_card() {
+    let (db, ta, tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+    let laptop = machine!(app, "alice", "correct horse", "laptop");
+    let other = machine!(app, "alice", "correct horse", "server");
+    let bobs = machine!(app, "bob", "battery staple", "bobs");
+
+    let work: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let nodes = format!("/api/desks/{}/nodes", work.id);
+    let cause: Node = json_of!(app, post, &ta, nodes, json!({"title": "Find the cause", "status": "done"}));
+    let fix: Node = json_of!(app, post, &ta, nodes, json!({"title": "Fix login", "kind": "bug", "body": "Safari only"}));
+    let r = call!(app, post, &ta, format!("/api/desks/{}/edges", work.id), json!({"from": fix.id, "to": cause.id}));
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let _: Value = json_of!(app, post, &ta, format!("/api/nodes/{}/refs", fix.id), json!({"url": "https://github.com/o/r/issues/5"}));
+    let start = |n: i64| format!("/api/nodes/{n}/start");
+    let report = |ext: &str| json!({"agent": "claude", "external_id": ext, "event": "start"});
+
+    // only from machines, only own cards
+    assert_eq!(call!(app, post, &ta, start(fix.id), json!({"agent": "claude"})).status(), StatusCode::BAD_REQUEST);
+    assert_eq!(call!(app, post, &bobs, start(fix.id), json!({"agent": "claude"})).status(), StatusCode::NOT_FOUND);
+    assert_eq!(call!(app, post, &laptop, start(fix.id), json!({"agent": "claude", "session_id": "nope"})).status(), StatusCode::BAD_REQUEST);
+
+    // a start: the card is doing, the prompt has the card and what it depends on
+    let t: StartTicket = json_of!(app, post, &laptop, start(fix.id), json!({"agent": "claude", "session_id": SID}));
+    assert!(t.prompt.contains("Fix login") && t.prompt.contains("Safari only") && t.prompt.contains("Find the cause"));
+    assert!(t.prompt.contains("https://github.com/o/r/issues/5"), "{}", t.prompt);
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", fix.id), json!({}));
+    assert_eq!(n.status, NodeStatus::Doing);
+
+    // while it comes up, a second start is refused
+    let r = call!(app, post, &laptop, start(fix.id), json!({"agent": "claude"}));
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+
+    // the same id from another machine does not take the card
+    let _: Session = json_of!(app, post, &other, "/api/sessions/report", report(SID));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", fix.id), json!({}));
+    assert_eq!(n.session_id, None);
+
+    // the session with the preset id does: the card keeps id, kind and connections
+    let s: Session = json_of!(app, post, &laptop, "/api/sessions/report", report(SID));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", fix.id), json!({}));
+    assert_eq!((n.session_id, n.kind, n.title.as_str()), (Some(s.id), NodeKind::Bug, "Fix login"));
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", work.id), json!({}));
+    assert_eq!(snap.edges.len(), 1);
+    assert_eq!(snap.refs.len(), 1);
+    let s: Session = json_of!(app, get, &ta, format!("/api/sessions/{}", s.id), json!({}));
+    assert!(s.seen_at.is_some(), "on a desk: out of the inbox");
+
+    // starting it again: refused, with how to resume
+    let r = call!(app, post, &laptop, start(fix.id), json!({"agent": "claude"}));
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let body: Value = test::read_body_json(r).await;
+    let msg = body["error"].as_str().unwrap_or_default().to_string();
+    assert!(msg.contains(&format!("nomd resume {}", s.id)) && msg.contains("--force"), "{body}");
+
+    // --force with a token (agents without a preset id): the card follows the new session
+    let t: StartTicket = json_of!(app, post, &laptop, start(fix.id), json!({"agent": "codex", "force": true}));
+    let s2: Session = json_of!(app, post, &laptop, "/api/sessions/report",
+        json!({"agent": "codex", "external_id": "thread-2", "event": "start", "start_token": t.token}));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", fix.id), json!({}));
+    assert_eq!(n.session_id, Some(s2.id));
+    let old: Session = json_of!(app, get, &ta, format!("/api/sessions/{}", s.id), json!({}));
+    assert!(old.seen_at.is_none(), "the old session is back in the inbox");
+    // the token is used up
+    let s3: Session = json_of!(app, post, &laptop, "/api/sessions/report",
+        json!({"agent": "codex", "external_id": "thread-3", "event": "start", "start_token": t.token}));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", fix.id), json!({}));
+    assert_eq!(n.session_id, Some(s2.id));
+
+    // started twice (--force while the first had not come up yet): the
+    // first one's start was replaced, so only the second takes the card
+    let plain: Node = json_of!(app, post, &ta, nodes, json!({"title": "Docs"}));
+    let t1: StartTicket = json_of!(app, post, &laptop, start(plain.id), json!({"agent": "codex"}));
+    let t2: StartTicket = json_of!(app, post, &laptop, start(plain.id), json!({"agent": "codex", "force": true}));
+    let late: Session = json_of!(app, post, &laptop, "/api/sessions/report",
+        json!({"agent": "codex", "external_id": "thread-late", "start_token": t1.token, "event": "start"}));
+    let s4: Session = json_of!(app, post, &laptop, "/api/sessions/report",
+        json!({"agent": "codex", "external_id": "thread-4", "start_token": t2.token, "event": "start"}));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", plain.id), json!({}));
+    assert_eq!(n.session_id, Some(s4.id));
+    let late: Session = json_of!(app, get, &ta, format!("/api/sessions/{}", late.id), json!({}));
+    assert!(late.seen_at.is_none(), "the other one stays in the inbox");
+
+    // a session dropped on a card makes it its card
+    let later: Node = json_of!(app, post, &ta, nodes, json!({"title": "Later"}));
+    let n: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", later.id), json!({"session": s3.id}));
+    assert_eq!((n.session_id, n.kind), (Some(s3.id), NodeKind::Task));
+    let r = call!(app, patch, &ta, format!("/api/nodes/{}", later.id), json!({"session": s4.id}));
+    assert_eq!(r.status(), StatusCode::CONFLICT, "has one already");
+    let r = call!(app, patch, &tb, format!("/api/nodes/{}", later.id), json!({"session": s3.id}));
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    // kinds stay switchable on cards with a session, but not into a session card
+    let n: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", later.id), json!({"kind": "feature"}));
+    assert_eq!(n.kind, NodeKind::Feature);
+    let r = call!(app, patch, &ta, format!("/api/nodes/{}", later.id), json!({"kind": "session"}));
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // desk links cannot be started
+    let archive: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Archive"}));
+    let link: Node = json_of!(app, post, &ta, nodes, json!({"kind": "portal", "title": "", "target_desk_id": archive.id}));
+    assert_eq!(call!(app, post, &laptop, start(link.id), json!({"agent": "claude"})).status(), StatusCode::BAD_REQUEST);
+
+    // deleting a session: its card stays what it was, without the session
+    assert_eq!(call!(app, delete, &ta, format!("/api/sessions/{}", s3.id), json!({})).status(), StatusCode::NO_CONTENT);
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", later.id), json!({}));
+    assert_eq!((n.session_id, n.kind), (None, NodeKind::Feature));
+}

@@ -226,6 +226,38 @@ pub struct UpdateNode {
     pub h: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
+    /// Make a plain card the card of this session (a session dropped on it)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<i64>,
+}
+
+string_enum!(
+    /// Agents a session can be started for, from a card (`nomd start`)
+    StartAgent {
+        Claude = "claude",
+        Codex = "codex",
+    } default Claude
+);
+
+/// `POST /api/nodes/{id}/start`: an agent session is about to be started for
+/// this card (`nomd start`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewStart {
+    pub agent: StartAgent,
+    /// The session id given to the agent, if it lets us choose one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Start even if the card has a session (it then follows the new one)
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StartTicket {
+    /// Passed to the agent as `NOMD_START`; its hooks send it back
+    pub token: String,
+    /// First prompt for the agent
+    pub prompt: String,
 }
 
 // ---------------------------------------------------------------- edges
@@ -529,6 +561,9 @@ pub struct SessionReport {
     /// When it happened (reports may be delivered late from the offline queue)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<DateTime<Utc>>,
+    /// From `nomd start` (env `NOMD_START`): ties the session to its card
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_token: Option<String>,
 }
 
 impl SessionReport {

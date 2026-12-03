@@ -103,7 +103,16 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>, open: RwSignal<bool
                                 let id = s.id;
                                 let (done, total) = s.todo_progress();
                                 view! {
-                                    <li>
+                                    <li
+                                        draggable="true"
+                                        title="Drag onto a card to make it this session's card"
+                                        on:dragstart=move |ev: leptos::ev::DragEvent| {
+                                            if let Some(d) = ev.data_transfer() {
+                                                let _ = d.set_data(super::canvas::SESSION_DRAG, &id.to_string());
+                                                d.set_effect_allowed("link");
+                                            }
+                                        }
+                                    >
                                         <div class="inbox-head">
                                             <span class="pill agent">{s.agent.clone()}</span>
                                             <span class=state_class(s.state)>{s.state.as_str()}</span>
@@ -380,6 +389,11 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
                         (st != NodeStatus::Todo).then(|| view! {
                             <span class=format!("pill status-{st}") title="Work status">{st.as_str()}</span>
                         })
+                    }}
+                    {move || {
+                        let k = node.with(|n| n.kind);
+                        matches!(k, NodeKind::Bug | NodeKind::Feature)
+                            .then(|| view! { <span class=format!("pill kind kind-{k}")>{k.as_str()}</span> })
                     }}
                     <span class="spacer"></span>
                     <span class="muted small">{move || ago(at, now.get())}</span>

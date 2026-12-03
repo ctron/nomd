@@ -54,6 +54,25 @@ Claude Code, the recap it shows when you come back) is kept as the session's
 Without a recap, the agent's last message (when it stopped) is shown instead,
 while the agent is not working.
 
+### Starting work from a card
+
+The side panel of a card offers a command to start an agent for it, e.g.
+
+```sh
+nomd start 42 --agent claude   # or --agent codex; run it in the project's directory
+```
+
+The agent gets the card (title, notes, references and the handoff notes of the
+cards it depends on) as its first prompt, the card is set to *doing*, and once
+the agent reports, the card becomes the session's card: same card, kind and
+connections, now with the session's state, todos and summary. Through MCP the
+agent can set the card to done or blocked. Running the command again for that
+card is refused, with how to resume the running session instead; `--force`
+starts a new one (the card then follows it, the old session goes back to the
+inbox). A running session can also be dragged from the Sessions inbox onto a
+card. How each agent is started is `start_cmd` in the client config
+(`{prompt}`, and `{session_id}` for agents that accept a preset session id).
+
 ```sh
 nomd sessions        # list sessions
 nomd resume 12       # resume session 12 here, or print the ssh command for its machine

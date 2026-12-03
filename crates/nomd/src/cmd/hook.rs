@@ -60,5 +60,10 @@ async fn handle(
         }
         r
     };
+    let mut report: nomd_common::api::SessionReport = report;
+    // started by `nomd start`: the token ties the session to its card
+    if report.start_token.is_none() {
+        report.start_token = std::env::var("NOMD_START").ok().filter(|t| !t.is_empty());
+    }
     spool::deliver(&client, super::report::enrich(&client, report)).await
 }

@@ -1,0 +1,22 @@
+use sea_orm::entity::prelude::*;
+
+/// A session about to be started for a card (`nomd start`).
+#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+#[sea_orm(table_name = "card_starts")]
+pub struct Model {
+    #[sea_orm(primary_key)]
+    pub id: i64,
+    pub node_id: i64,
+    pub machine_id: i64,
+    pub agent: String,
+    /// The session id preset for the agent, if it takes one
+    pub external_id: Option<String>,
+    pub token: String,
+    pub force: bool,
+    pub created_at: ChronoDateTimeUtc,
+}
+
+#[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+pub enum Relation {}
+
+impl ActiveModelBehavior for ActiveModel {}

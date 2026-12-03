@@ -6,6 +6,7 @@ pub mod report;
 pub mod resume;
 pub mod serve;
 pub mod sessions;
+pub mod start;
 pub mod user;
 
 use nomd_common::config::{self as cfg, ServerConfig};

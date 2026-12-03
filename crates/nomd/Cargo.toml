@@ -6,6 +6,7 @@ license.workspace = true
 description = "Personal work desk with linked AI coding sessions"
 
 [dependencies]
+rand = { workspace = true }
 nomd-common = { workspace = true, features = ["config"] }
 nomd-server = { workspace = true }
 anyhow = { workspace = true }

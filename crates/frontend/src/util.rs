@@ -37,3 +37,11 @@ pub fn copy_to_clipboard(text: &str) {
 pub fn origin() -> String {
     window().location().origin().unwrap_or_default()
 }
+
+/// Quote for a POSIX shell (for commands shown to copy).
+pub fn sh_quote(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+=:@,".contains(c)) {
+        return s.to_string();
+    }
+    format!("'{}'", s.replace('\'', r"'\''"))
+}

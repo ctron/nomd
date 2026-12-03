@@ -57,6 +57,8 @@ pub struct UpdateNodeArgs {
     pub title: Option<String>,
     /// Replaces the notes
     pub body: Option<String>,
+    /// todo, doing, blocked or done
+    pub status: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -142,22 +144,11 @@ fn describe_desk(out: &mut String, snap: &DeskSnapshot, sessions: &[Session]) {
 }
 
 impl NomdMcp {
-    /// The session this agent runs in: the most recent one on this machine in
-    /// the current directory.
+    /// The session this agent runs in.
     async fn current_session(&self) -> Result<Session, String> {
         let machine = super::machine_name(&self.client.config);
         let sessions = self.client.sessions().await.map_err(err)?;
-        let mut candidates: Vec<Session> = sessions
-            .into_iter()
-            .filter(|s| s.machine == machine && s.cwd.as_deref() == Some(self.cwd.as_str()))
-            .collect();
-        candidates.sort_by_key(|s| {
-            (
-                !matches!(s.state, SessionState::Active | SessionState::Waiting | SessionState::Idle),
-                std::cmp::Reverse(s.last_activity_at),
-            )
-        });
-        candidates.into_iter().next().ok_or_else(|| {
+        pick_session(sessions, &machine, &self.cwd, &agent_session_ids()).ok_or_else(|| {
             format!(
                 "no session reported for {} on machine {machine}; are the agent hooks set up?",
                 self.cwd
@@ -207,6 +198,16 @@ impl NomdMcp {
         };
         let n = self.client.create_node(a.desk, &new).await.map_err(err)?;
         let mut out = format!("Created node #{} on desk #{}.", n.id, n.desk_id);
+        // created in a session that has a card on this desk: hang it off that card
+        if let Ok(s) = self.current_session().await
+            && let Ok(snap) = self.client.snapshot(a.desk).await
+            && let Some(card) = snap.nodes.iter().find(|c| c.session_id == Some(s.id))
+        {
+            let e = NewEdge { from: n.id, to: card.id, kind: EdgeKind::RelatesTo };
+            if self.client.create_edge(a.desk, &e).await.is_ok() {
+                let _ = write!(out, " Relates to #{} (this session's card).", card.id);
+            }
+        }
         for to in a.depends_on {
             let e = NewEdge { from: n.id, to, kind: EdgeKind::DependsOn };
             match self.client.create_edge(a.desk, &e).await {
@@ -222,17 +223,23 @@ impl NomdMcp {
         Ok(out)
     }
 
-    #[tool(description = "Update a node's title or notes.")]
+    #[tool(description = "Update a node's title, notes or status (todo, doing, blocked, done). Set the card you worked on to done when finished, or to blocked with the reason in its notes.")]
     async fn update_node(&self, Parameters(a): Parameters<UpdateNodeArgs>) -> ToolResult {
+        let status = match a.status.as_deref().map(str::parse::<NodeStatus>) {
+            None => None,
+            Some(Ok(s)) => Some(s),
+            Some(Err(_)) => return Err(format!("unknown status {:?}: use todo, doing, blocked or done", a.status.unwrap_or_default())),
+        };
         let current = self.client.node(a.node).await.map_err(err)?;
         let upd = UpdateNode {
             version: Some(current.version),
             title: a.title,
             body: a.body,
+            status,
             ..Default::default()
         };
         let n = self.client.update_node(a.node, &upd).await.map_err(err)?;
-        Ok(format!("Node #{} is now: {}.", n.id, n.title))
+        Ok(format!("Node #{} is now: [{}] {}.", n.id, n.status, n.title))
     }
 
     #[tool(description = "Connect two nodes on the same desk: `from` depends on `to` (default), or relates to it.")]
@@ -261,6 +268,16 @@ impl NomdMcp {
             "Session {} ({} on {}), {}: {}\nResume: nomd resume {}\n",
             s.id, s.agent, s.machine, s.state, s.display_title(), s.id
         );
+        // the cards showing this session (e.g. the card it was started for)
+        if let Ok(desks) = self.client.desks().await {
+            for d in desks {
+                if let Ok(snap) = self.client.snapshot(d.id).await {
+                    for c in snap.nodes.iter().filter(|c| c.session_id == Some(s.id)) {
+                        let _ = writeln!(out, "Card: #{} [{}] {} (desk \"{}\")", c.id, c.status, c.title, d.name);
+                    }
+                }
+            }
+        }
         if let Some(l) = s.last_state() {
             let at = l.at.map(|t| t.format(" (%Y-%m-%d %H:%M UTC)").to_string()).unwrap_or_default();
             let _ = writeln!(out, "{}{at}: {}", l.label, l.text);
@@ -290,6 +307,48 @@ impl NomdMcp {
     }
 }
 
+/// Session ids the agent puts into the environment of its MCP servers:
+/// (agent, id). Codex: the session id if set, else the thread id (which is
+/// the session id on the main thread).
+fn agent_session_ids() -> Vec<(&'static str, String)> {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let mut ids = Vec::new();
+    if let Some(id) = var("CLAUDE_CODE_SESSION_ID") {
+        ids.push(("claude", id));
+    }
+    for k in ["CODEX_SESSION_ID", "CODEX_THREAD_ID"] {
+        if let Some(id) = var(k) {
+            ids.push(("codex", id));
+        }
+    }
+    ids
+}
+
+/// The session of this agent: the one with the agent's own session id; else
+/// (other agents, older versions, a subagent) the most recent one on this
+/// machine in the current directory.
+fn pick_session(sessions: Vec<Session>, machine: &str, cwd: &str, ids: &[(&str, String)]) -> Option<Session> {
+    let mine = |s: &&Session| s.machine == machine;
+    if let Some(s) = sessions
+        .iter()
+        .filter(mine)
+        .find(|s| ids.iter().any(|(agent, id)| s.agent == *agent && s.external_id == *id))
+    {
+        return Some(s.clone());
+    }
+    let mut candidates: Vec<Session> = sessions
+        .into_iter()
+        .filter(|s| s.machine == machine && s.cwd.as_deref() == Some(cwd))
+        .collect();
+    candidates.sort_by_key(|s| {
+        (
+            !matches!(s.state, SessionState::Active | SessionState::Waiting | SessionState::Idle),
+            std::cmp::Reverse(s.last_activity_at),
+        )
+    });
+    candidates.into_iter().next()
+}
+
 #[tool_handler(
     router = self.tool_router,
     name = "nomd",
@@ -302,4 +361,34 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
     let service = NomdMcp::new(client, cwd).serve(rmcp::transport::stdio()).await?;
     service.waiting().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration, Utc};
+
+    fn session(id: i64, agent: &str, ext: &str, cwd: &str, minutes_ago: i64) -> Session {
+        let at = Utc::now() - Duration::minutes(minutes_ago);
+        serde_json::from_value(serde_json::json!({
+            "id": id, "machine_id": 1, "machine": "laptop", "agent": agent, "external_id": ext,
+            "cwd": cwd, "git_repo": null, "git_branch": null, "title": null, "summary": null,
+            "last_prompt": null, "state": "active", "resume_cmd": null, "started_at": at,
+            "last_activity_at": at, "todos": [], "version": 1
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn picks_by_the_agents_session_id_then_by_directory() {
+        // two sessions in the same directory: the id decides, not recency
+        let list = vec![session(1, "claude", "aaa", "/src", 10), session(2, "claude", "bbb", "/src", 1)];
+        let ids = vec![("claude", "aaa".to_string())];
+        assert_eq!(pick_session(list.clone(), "laptop", "/src", &ids).map(|s| s.id), Some(1));
+        // unknown id (e.g. a subagent's thread): the most recent one in the directory
+        let ids = vec![("codex", "zzz".to_string())];
+        assert_eq!(pick_session(list.clone(), "laptop", "/src", &ids).map(|s| s.id), Some(2));
+        // another machine never matches
+        assert_eq!(pick_session(list, "server", "/src", &[]).map(|s| s.id), None);
+    }
 }

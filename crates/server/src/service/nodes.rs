@@ -192,12 +192,17 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateNode) -> Result<Node, Api
         return Err(ApiError::Conflict("node was changed meanwhile".into()));
     }
 
+    // a session dropped on a card: the card becomes the session's card
+    if let Some(sid) = upd.session {
+        return attach_session(ctx, current, sid, false).await;
+    }
+
     let mut am: node::ActiveModel = current.clone().into();
     if let Some(v) = upd.kind {
-        // the kind follows the session link / portal target, it cannot be switched freely
-        let is_session = current.session_id.is_some();
-        let is_portal = current.target_desk_id.is_some();
-        if (v == NodeKind::Session) != is_session || (v == NodeKind::Portal) != is_portal {
+        // cards made from a session and portals keep their kind; the others
+        // (task, bug, feature, note) switch freely, with or without a session
+        let fixed = |k: &str| k == NodeKind::Session.as_str() || k == NodeKind::Portal.as_str();
+        if v.as_str() != current.kind && (fixed(&current.kind) || fixed(v.as_str())) {
             return Err(ApiError::BadRequest("cannot change the kind of this node to/from session or portal".into()));
         }
         am.kind = Set(v.as_str().into());
@@ -245,6 +250,44 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateNode) -> Result<Node, Api
 
     let n = get(ctx, id).await?;
     ctx.publish(Change::Node(n.clone()));
+    Ok(n)
+}
+
+/// Make a card the card of a session (started for it, or dropped on it): it
+/// keeps its kind, title, notes and connections. With `replace`, a card that
+/// has a session already follows the new one; the old one goes back to the
+/// session inbox unless it is on a desk elsewhere.
+pub async fn attach_session(ctx: &Ctx<'_>, card: node::Model, session_id: i64, replace: bool) -> Result<Node, ApiError> {
+    if card.target_desk_id.is_some() {
+        return Err(ApiError::BadRequest("desk links cannot have a session".into()));
+    }
+    if card.session_id == Some(session_id) {
+        return to_api(card);
+    }
+    if card.session_id.is_some() && !replace {
+        return Err(ApiError::Conflict("this card has a session already".into()));
+    }
+    super::sessions::get(ctx, session_id).await?;
+    let elsewhere = node::Entity::find()
+        .filter(node::Column::DeskId.eq(card.desk_id))
+        .filter(node::Column::SessionId.eq(session_id))
+        .one(ctx.db)
+        .await?;
+    if elsewhere.is_some() {
+        return Err(ApiError::Conflict("this session is already on the desk".into()));
+    }
+    let old = card.session_id;
+    let version = card.version;
+    let mut am: node::ActiveModel = card.into();
+    am.session_id = Set(Some(session_id));
+    am.version = Set(version + 1);
+    am.updated_at = Set(Utc::now());
+    let n = to_api(am.update(ctx.db).await?)?;
+    ctx.publish(Change::Node(n.clone()));
+    super::sessions::mark_seen(ctx, session_id).await?;
+    if let Some(old) = old {
+        super::sessions::unsee_if_unplaced(ctx, old).await?;
+    }
     Ok(n)
 }
 

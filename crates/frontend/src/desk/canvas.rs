@@ -197,7 +197,7 @@ pub fn Canvas(
             let (wx, wy) = to_world(ev.client_x(), ev.client_y());
             sig.update(|n| {
                 n.w = (w + wx - sx).round().max(MIN_W);
-                let min_h = if n.kind == NodeKind::Session { MIN_H_SESSION } else { MIN_H };
+                let min_h = if n.session_id.is_some() { MIN_H_SESSION } else { MIN_H };
                 n.h = (h + wy - sy).round().max(min_h);
             });
         }
@@ -435,6 +435,7 @@ fn EdgeLine(state: DeskState, edge: nomd_common::api::Edge) -> impl IntoView {
 fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
     let node = RwSignal::from(node);
     let id = node.with_untracked(|n| n.id);
+    let session_drop = RwSignal::new(false);
 
     let style = move || {
         node.with(|n| {
@@ -461,7 +462,33 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
             class:dragging=move || state.dragging.get() == Some(id)
             class:done=move || status() == NodeStatus::Done
             class:note=move || node.with(|n| n.kind == NodeKind::Note)
-            class:session=move || node.with(|n| n.kind == NodeKind::Session)
+            class:session=move || node.with(|n| n.session_id.is_some())
+            class:session-drop=move || session_drop.get()
+            on:dragover=move |ev: ev::DragEvent| {
+                // a session from the inbox, over a card that can take it
+                let takes = node.with_untracked(|n| n.session_id.is_none() && n.kind != NodeKind::Portal);
+                let carries = ev.data_transfer().is_some_and(|d| d.types().includes(&SESSION_DRAG.into(), 0));
+                if takes && carries {
+                    ev.prevent_default();
+                    session_drop.set(true);
+                }
+            }
+            on:dragleave=move |_| session_drop.set(false)
+            on:drop=move |ev: ev::DragEvent| {
+                session_drop.set(false);
+                let Some(sid) = ev.data_transfer().and_then(|d| d.get_data(SESSION_DRAG).ok()).and_then(|v| v.parse::<i64>().ok()) else { return };
+                ev.prevent_default();
+                spawn_local(async move {
+                    let upd = UpdateNode { session: Some(sid), ..Default::default() };
+                    match api::update_node(id, upd).await {
+                        Ok(n) => {
+                            state.upsert_node(n);
+                            state.selection.set(Selection::Node(id));
+                        }
+                        Err(e) => state.show_error(e.to_string()),
+                    }
+                });
+            }
             class:portal=move || node.with(|n| n.kind == NodeKind::Portal)
             class:drop-target=move || state.drop_target.get() == Some(id)
             class:filtered=move || node.with(|n| state.hidden(n))
@@ -469,7 +496,7 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
             style=style
         >
             {move || {
-                if node.with(|n| n.kind == NodeKind::Session) {
+                if node.with(|n| n.session_id.is_some()) {
                     view! { <super::session::SessionCardBody state node /> }.into_any()
                 } else if let Some(desk) = node.with(|n| n.target_desk_id) {
                     view! { <PortalBody state node desk /> }.into_any()
@@ -495,6 +522,9 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
         </div>
     }
 }
+
+/// Drag data of a session dragged from the inbox onto a card.
+pub const SESSION_DRAG: &str = "application/x-nomd-session";
 
 /// The portal (other than `except`) whose card contains the world point.
 fn portal_at(state: DeskState, x: f64, y: f64, except: i64) -> Option<i64> {

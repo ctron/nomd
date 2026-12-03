@@ -2424,6 +2424,7 @@ dependencies = [
  "gethostname",
  "nomd-common",
  "nomd-server",
+ "rand 0.9.5",
  "reqwest",
  "rmcp",
  "rpassword",

@@ -1,5 +1,6 @@
 pub mod agent_session;
 pub mod api_token;
+pub mod card_start;
 pub mod desk;
 pub mod edge;
 pub mod machine;
