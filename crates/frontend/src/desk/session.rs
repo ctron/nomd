@@ -378,8 +378,8 @@ fn session_preview(s: &Session) -> [Option<(&'static str, &str)>; 3] {
     match s.state {
         SessionState::Waiting => [waiting_text(s).map(|text| ("Needs input", text)), None, None],
         SessionState::Active => [
-            s.last_message.as_deref().map(|text| ("Last message", text)),
             s.last_prompt.as_deref().map(|text| ("Last prompt", text)),
+            s.last_message.as_deref().map(|text| ("Last message", text)),
             current_action(s).map(|text| ("Current action", text)),
         ],
         _ => [
@@ -479,8 +479,9 @@ fn card_preview_follows_the_session_state() {
     s.last_message = Some("Previous turn".into());
     s.activity = Some("Running a command".into());
     assert_eq!(session_preview(&s), [
+        Some(("Last prompt", "Check the tests")),
         Some(("Last message", "Previous turn")),
-        Some(("Last prompt", "Check the tests")), Some(("Current action", "Running a command"))
+        Some(("Current action", "Running a command")),
     ]);
 
     s.state = SessionState::Waiting;
@@ -511,6 +512,8 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
         });
     };
 
+    // Preserve the prompt's expansion state across session reports.
+    let prompt_open = RwSignal::new(false);
     let top = move || {
         session().map(|s| {
             let hint = resume_hint(&s);
@@ -529,7 +532,16 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                         <span class=state_class(s.state)>{s.state.label()}</span>
                         <span class="muted small">{move || format!("active {}", ago(at, now.get()))}</span>
                     </div>
-                    {action.map(|text| view! { <p class="small"><span class="muted">"Current action: "</span>{text}</p> })}
+                    {s.last_prompt.map(|p| view! {
+                        <div
+                            class="small last-prompt"
+                            class:open=move || prompt_open.get()
+                            title=move || if prompt_open.get() { "Click to collapse" } else { "Click to show all" }
+                            on:click=move |_| prompt_open.update(|o| *o = !*o)
+                        >
+                            <span class="muted">"Last prompt: "</span>{p}
+                        </div>
+                    })}
                     {latest.map(|(label, text, rat)| {
                         view! {
                             <div class="recap" class:message=label != "Last known state">
@@ -541,6 +553,7 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                             </div>
                         }
                     })}
+                    {action.map(|text| view! { <p class="small"><span class="muted">"Current action: "</span>{text}</p> })}
                     <dl>
                         <dt>"Machine"</dt>
                         <dd>{s.machine.clone()}</dd>
@@ -556,24 +569,12 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             }
         })
     };
-    // outside the view, so it survives the re-render on each report
-    let prompt_open = RwSignal::new(false);
     // the bottom half re-renders with every report; the summary editor between
     // the halves does not, so typing is not interrupted
     let bottom = move || {
         session().map(|s| {
             let archived = s.state == SessionState::Archived;
             view! {
-                    {s.last_prompt.clone().map(|p| view! {
-                        <div
-                            class="small last-prompt"
-                            class:open=move || prompt_open.get()
-                            title=move || if prompt_open.get() { "Click to collapse" } else { "Click to show all" }
-                            on:click=move |_| prompt_open.update(|o| *o = !*o)
-                        >
-                            <span class="muted">"Last prompt: "</span>{p}
-                        </div>
-                    })}
                     {(!s.todos.is_empty()).then(|| view! {
                         <ul class="todos">
                             {s.todos.iter().map(|t| view! {
