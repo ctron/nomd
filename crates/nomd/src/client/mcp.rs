@@ -94,9 +94,12 @@ fn describe_desk(out: &mut String, snap: &DeskSnapshot, sessions: &[Session]) {
         let _ = writeln!(out, "(empty)");
     }
     let mut nodes: Vec<&Node> = snap.nodes.iter().collect();
-    nodes.sort_by_key(|n| (n.status == NodeStatus::Done, n.id));
+    nodes.sort_by_key(|n| (n.hidden, n.status == NodeStatus::Done, n.id));
     for n in nodes {
         let mut line = format!("- #{} [{}] {}", n.id, n.status, n.title);
+        if n.hidden {
+            line.push_str(" (hidden by the user)");
+        }
         if let Some(s) = n.session_id.and_then(|id| sessions.iter().find(|s| s.id == id)) {
             let (done, total) = s.todo_progress();
             let _ = write!(

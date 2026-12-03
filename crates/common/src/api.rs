@@ -43,6 +43,9 @@ pub struct Desk {
     /// View setting: done cards are not shown
     #[serde(default)]
     pub hide_done: bool,
+    /// View setting: hidden cards are shown (faded)
+    #[serde(default)]
+    pub show_hidden: bool,
     /// Number of cards on the desk (only in desk lists)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<u64>,
@@ -62,6 +65,8 @@ pub struct UpdateDesk {
     pub version: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hide_done: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_hidden: Option<bool>,
 }
 
 // ---------------------------------------------------------------- nodes
@@ -151,6 +156,9 @@ pub struct Node {
     /// For portals: the desk they lead to
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_desk_id: Option<i64>,
+    /// Put away by the user (independent of the status)
+    #[serde(default)]
+    pub hidden: bool,
     pub version: i64,
 }
 
@@ -208,6 +216,8 @@ pub struct UpdateNode {
     pub w: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
 }
 
 // ---------------------------------------------------------------- edges

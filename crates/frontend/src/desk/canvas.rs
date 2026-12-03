@@ -464,7 +464,8 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
             class:session=move || node.with(|n| n.kind == NodeKind::Session)
             class:portal=move || node.with(|n| n.kind == NodeKind::Portal)
             class:drop-target=move || state.drop_target.get() == Some(id)
-            class:hidden=move || node.with(|n| state.hidden(n))
+            class:filtered=move || node.with(|n| state.hidden(n))
+            class:put-away=move || node.with(|n| n.hidden)
             style=style
         >
             {move || {

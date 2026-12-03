@@ -153,6 +153,18 @@ async fn portals_and_moving() {
     let d: Desk = json_of!(app, patch, &ta, format!("/api/desks/{}", work.id), json!({"name": "Work!", "version": d.version}));
     assert!(d.hide_done && d.name == "Work!");
 
+    // hiding a card is independent of its status; showing hidden cards is a desk setting
+    let c: Node = json_of!(app, post, &ta, nodes(work.id), json!({"title": "Later"}));
+    assert!(!c.hidden);
+    let c: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", c.id), json!({"hidden": true}));
+    assert!(c.hidden && c.status == NodeStatus::Todo);
+    let c: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", c.id), json!({"status": "done"}));
+    assert!(c.hidden && c.status == NodeStatus::Done);
+    let r = call!(app, patch, &tb, format!("/api/nodes/{}", c.id), json!({"hidden": false}));
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    let d: Desk = json_of!(app, patch, &ta, format!("/api/desks/{}", work.id), json!({"show_hidden": true}));
+    assert!(d.show_hidden && d.hide_done);
+
     // deleting a desk removes the portals leading to it
     assert_eq!(call!(app, delete, &ta, format!("/api/desks/{}", archive.id), json!({})).status(), StatusCode::NO_CONTENT);
     let r = call!(app, get, &ta, format!("/api/nodes/{}", portal.id), json!({}));

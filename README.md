@@ -24,7 +24,8 @@ Open http://localhost:8080.
   *depends on* (arrow, checked for cycles) or *relates to* (dashed).
   Dropping the dot on empty canvas creates a new connected node.
 - Each node has a status you set yourself: todo, doing, blocked or done.
-- **Done: shown / hidden** in the toolbar hides the done cards of a desk (a view setting; nothing is lost).
+- **Hide** (side panel) puts a card away, whatever its status. The toolbar's **Show: done · hidden**
+  filters choose whether done cards and hidden cards appear on the desk (a view setting per desk).
 - **+ Desk link** adds a card that stands for another desk (e.g. an *Archive*). Drop a card on it to
   move the card there; double-click it to open that desk. Connections to cards that stay behind
   attach to the desk link, or become card links (`#12`) on both cards, or both (see **Settings**).

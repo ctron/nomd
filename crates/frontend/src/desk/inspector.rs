@@ -247,6 +247,18 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                         "Revert"
                     </button>
                     <span class="spacer"></span>
+                    <HideButton
+                        state
+                        node
+                        saved=Callback::new(move |n: Node| {
+                            if dirty.try_get_untracked().unwrap_or(false) {
+                                // keep the unsaved title/notes, now based on this version
+                                base.set(n.version);
+                            } else {
+                                reset(&n);
+                            }
+                        })
+                    />
                     <button type="button" class="danger" on:click=delete>"Delete"</button>
                 </div>
             </form>
@@ -321,11 +333,49 @@ fn PortalPanel(state: DeskState, node: RwSignal<Node>, desk: i64) -> impl IntoVi
                 <div class="row">
                     <a class="button" href=format!("/desk/{desk}")>"Open desk"</a>
                     <span class="spacer"></span>
-                    <button type="button" class="danger small" title="Removes only the link, not the desk" on:click=remove>
-                        "Remove link"
+                    <HideButton state node />
+                    <button type="button" class="danger" title="Removes only the link, not the desk" on:click=remove>
+                        "Remove"
                     </button>
                 </div>
             </div>
         </aside>
+    }
+}
+
+/// Put a card away (or back), whatever its status.
+#[component]
+fn HideButton(
+    state: DeskState,
+    node: RwSignal<Node>,
+    /// told about the saved node (the editor keeps its unsaved edits)
+    #[prop(optional)]
+    saved: Option<Callback<Node>>,
+) -> impl IntoView {
+    let hidden = move || node.with(|n| n.hidden);
+    let toggle = move |_| {
+        let (id, upd) = node.with_untracked(|n| (n.id, UpdateNode { hidden: Some(!n.hidden), ..Default::default() }));
+        spawn_local(async move {
+            match api::update_node(id, upd).await {
+                Ok(n) => {
+                    // the editor is gone if hiding deselected the card
+                    if let Some(cb) = saved {
+                        cb.try_run(n.clone());
+                    }
+                    state.upsert_node(n);
+                }
+                Err(e) => state.show_error(e.to_string()),
+            }
+        });
+    };
+    view! {
+        <button
+            type="button"
+            class="link"
+            title=move || if hidden() { "Show this card again" } else { "Hide this card (shown only with the \"hidden\" filter)" }
+            on:click=toggle
+        >
+            {move || if hidden() { "Unhide" } else { "Hide" }}
+        </button>
     }
 }

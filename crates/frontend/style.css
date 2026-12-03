@@ -151,7 +151,7 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .live.closed { background: var(--error); }
 
 .inspector {
-  position: absolute; top: .75rem; right: .75rem; bottom: .75rem; width: 22rem;
+  position: absolute; top: .75rem; right: .75rem; bottom: .75rem; width: 24rem;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1rem;
   box-shadow: 0 2px 10px rgb(0 0 0 / .1); overflow: auto;
 }
@@ -312,16 +312,23 @@ ul.session-list li .row { align-items: center; }
   font: inherit; font-size: .85rem; padding: .25rem .4rem; border-radius: 6px;
   border: 1px solid var(--border); background: var(--card); color: var(--fg); cursor: pointer;
 }
+/* a link that looks like a button, same size as one */
 a.button {
-  display: inline-block; padding: .35rem .8rem; border-radius: 6px; background: var(--accent);
-  color: white; text-decoration: none; font-size: .9rem;
+  display: inline-block; font: inherit; padding: .5rem .9rem; border-radius: 6px;
+  border: 1px solid transparent; background: var(--accent); color: white; text-decoration: none;
 }
 .toast.notice { background: var(--fg); color: var(--bg); }
 label.setting { display: flex; flex-direction: column; gap: .4rem; max-width: 36rem; }
 label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--fg); align-self: flex-start; }
 
-/* done cards hidden by the desk's view setting */
-.node.hidden { display: none; }
+/* cards filtered out by the desk's view settings */
+.node.filtered { display: none; }
+/* a hidden card, shown because the "hidden" filter is on */
+.node.put-away { opacity: .55; border-style: dashed; }
+.seg.filter { align-items: stretch; }
+.seg-label { display: flex; align-items: center; padding: 0 .5rem; font-size: .85rem; color: var(--muted); border-right: 1px solid var(--border); }
+/* on and off differ only in color, so nothing moves */
+.seg button .count { font-variant-numeric: tabular-nums; display: inline-block; min-width: 1.5ch; text-align: right; }
 /* a desk link: drop cards on it to move them to that desk */
 .node.portal {
   --node-color: var(--accent);
@@ -339,4 +346,7 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 .layer:has(.node.drop-target) .node.dragging { opacity: .5; }
 .portal-panel { display: flex; flex-direction: column; gap: .5rem; }
 .portal-panel h3 { margin: 0; }
+/* the side panel is narrow: wrap the row, not the button labels */
+.inspector .row { flex-wrap: wrap; }
+.inspector .row :is(button, a.button) { white-space: nowrap; }
 

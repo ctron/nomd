@@ -158,12 +158,13 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         }
     });
 
-    let done_count = move || {
-        state.nodes.with(|m| m.values().filter(|n| n.with(|n| n.status == NodeStatus::Done && n.kind != NodeKind::Portal)).count())
-    };
-    let hide_done = move || state.desk.with(|d| d.as_ref().is_some_and(|d| d.hide_done));
-    let toggle_done = move |_| {
-        let upd = UpdateDesk { hide_done: Some(!hide_done()), ..Default::default() };
+    // view filters: done cards and cards put away
+    let count = move |f: fn(&nomd_common::api::Node) -> bool| state.nodes.with(|m| m.values().filter(|n| n.with(f)).count());
+    let done_count = move || count(|n| n.status == NodeStatus::Done && n.kind != NodeKind::Portal);
+    let hidden_count = move || count(|n| n.hidden);
+    let show_done = move || state.desk.with(|d| d.as_ref().is_some_and(|d| !d.hide_done));
+    let show_hidden = move || state.desk.with(|d| d.as_ref().is_some_and(|d| d.show_hidden));
+    let set_view = move |upd: UpdateDesk| {
         spawn_local(async move {
             match api::update_desk(desk_id, upd).await {
                 Ok(d) => state.desk.set(Some(d)),
@@ -283,14 +284,23 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                     >
                         {move || format!("Sessions ({})", session::inbox(state).len())}
                     </button>
-                    <button
-                        class="link"
-                        class:active=hide_done
-                        title="Show or hide the cards that are done"
-                        on:click=toggle_done
-                    >
-                        {move || if hide_done() { format!("Done: hidden ({})", done_count()) } else { "Done: shown".to_string() }}
-                    </button>
+                    <span class="seg filter" title="Which cards to show on this desk">
+                        <span class="seg-label">"Show"</span>
+                        <button
+                            class:active=show_done
+                            title="Cards that are done"
+                            on:click=move |_| set_view(UpdateDesk { hide_done: Some(show_done()), ..Default::default() })
+                        >
+                            "done " <span class="count">{done_count}</span>
+                        </button>
+                        <button
+                            class:active=show_hidden
+                            title="Cards you have hidden"
+                            on:click=move |_| set_view(UpdateDesk { show_hidden: Some(!show_hidden()), ..Default::default() })
+                        >
+                            "hidden " <span class="count">{hidden_count}</span>
+                        </button>
+                    </span>
                     <button class="link" title="Reset view" on:click=move |_| viewport.set(Viewport::default())>
                         {move || format!("{:.0}%", viewport.get().zoom * 100.0)}
                     </button>

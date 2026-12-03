@@ -18,6 +18,7 @@ pub struct Model {
     pub session_id: Option<i64>,
     pub target_desk_id: Option<i64>,
     pub version: i64,
+    pub hidden: bool,
     pub created_at: ChronoDateTimeUtc,
     pub updated_at: ChronoDateTimeUtc,
 }

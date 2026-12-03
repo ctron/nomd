@@ -32,6 +32,7 @@ pub fn to_api(n: node::Model) -> Result<Node, ApiError> {
         h: n.h,
         session_id: n.session_id,
         target_desk_id: n.target_desk_id,
+        hidden: n.hidden,
         version: n.version,
     })
 }
@@ -205,6 +206,9 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateNode) -> Result<Node, Api
     }
     if let Some(v) = upd.body {
         am.body = Set(valid_body(v)?);
+    }
+    if let Some(v) = upd.hidden {
+        am.hidden = Set(v);
     }
     if let Some(v) = upd.status {
         am.status = Set(v.as_str().into());

@@ -15,6 +15,7 @@ pub fn to_api(d: desk::Model) -> Desk {
         name: d.name,
         version: d.version,
         hide_done: d.hide_done,
+        show_hidden: d.show_hidden,
         cards: None,
     }
 }
@@ -97,10 +98,15 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateDesk) -> Result<Desk, Api
             return Err(ApiError::Conflict("desk was changed meanwhile".into()));
         }
     }
-    // a view setting: last write wins, no version check
-    if let Some(hide) = upd.hide_done {
+    // view settings: last write wins, no version check
+    let views = [
+        (desk::Column::HideDone, upd.hide_done),
+        (desk::Column::ShowHidden, upd.show_hidden),
+    ];
+    for (col, value) in views {
+        let Some(value) = value else { continue };
         desk::Entity::update_many()
-            .col_expr(desk::Column::HideDone, Expr::value(hide))
+            .col_expr(col, Expr::value(value))
             .col_expr(desk::Column::Version, Expr::col(desk::Column::Version).add(1))
             .filter(desk::Column::Id.eq(id))
             .exec(ctx.db)

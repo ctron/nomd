@@ -80,11 +80,14 @@ impl DeskState {
         );
     }
 
-    /// Done cards are hidden on this desk (portals never are).
+    /// Filtered out by the desk's view settings: done cards (not portals)
+    /// unless done is shown, cards put away unless hidden ones are shown.
     pub fn hidden(&self, n: &Node) -> bool {
-        n.status == NodeStatus::Done
-            && n.kind != NodeKind::Portal
-            && self.desk.with(|d| d.as_ref().is_some_and(|d| d.hide_done))
+        self.desk.with(|d| {
+            let Some(d) = d else { return false };
+            (d.hide_done && n.status == NodeStatus::Done && n.kind != NodeKind::Portal)
+                || (n.hidden && !d.show_hidden)
+        })
     }
 
     /// Is this node shown? (unknown nodes are not)
