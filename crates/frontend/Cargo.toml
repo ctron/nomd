@@ -1,14 +1,12 @@
 [package]
 name = "nomd-frontend"
-version = "0.1.0"
-edition = "2024"
-license = "Apache-2.0"
-
-# built with trunk for wasm32-unknown-unknown, not part of the native workspace
-[workspace]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
-nomd-common = { path = "../common" }
+nomd-common = { workspace = true }
 leptos = { version = "0.8", features = ["csr"] }
 leptos_router = "0.8"
 gloo-net = { version = "0.6", features = ["http", "json"] }
@@ -21,8 +19,3 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "DomRect", "Element", "Document", "HtmlElement", "PointerEvent", "WheelEvent", "KeyboardEvent", "Navigator", "Clipboard", "Location", "DragEvent", "DataTransfer", "Storage"] }
-
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1

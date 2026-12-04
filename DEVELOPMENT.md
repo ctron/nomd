@@ -10,16 +10,15 @@ just test
 
 Releases are built by `.github/workflows/release.yaml` when a version tag is pushed.
 
-1. Uptick the version in `Cargo.toml` (`[workspace.package]`). The frontend is a separate crate:
-   set the same version in `crates/frontend/Cargo.toml`.
-2. Refresh the dependencies, for the workspace and the frontend (it has its own `Cargo.lock`):
+1. Uptick the version in `Cargo.toml` (`[workspace.package]`). All crates, the frontend
+   included, inherit it.
+2. Refresh the dependencies:
 
    ```sh
    cargo update
-   cargo update --manifest-path crates/frontend/Cargo.toml
    ```
 
-   Then run the tests (`just test`) and commit the version and lock files.
+   Then run the tests (`just test`) and commit `Cargo.toml` and `Cargo.lock`.
 3. Tag that commit with the version, prefixed by `v`. Use a pre-release suffix for a release
    candidate:
 

@@ -19,11 +19,8 @@ jobs:
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
 
-      - name: Test native workspace
+      - name: Test workspace
         run: cargo +stable test --workspace --locked
-
-      - name: Test frontend
-        run: cargo +stable test --manifest-path crates/frontend/Cargo.toml --locked
 
       - name: Install cargo-binstall
         shell: bash

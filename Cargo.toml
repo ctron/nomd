@@ -1,8 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/common", "crates/migration", "crates/entity", "crates/server", "crates/nomd"]
-# frontend is built separately with trunk (wasm32)
-exclude = ["crates/frontend"]
+# crates/frontend is built with trunk for wasm32 (see the wasm-release profile)
+members = ["crates/common", "crates/migration", "crates/entity", "crates/server", "crates/nomd", "crates/frontend"]
 
 [workspace.package]
 version = "0.1.0"
@@ -38,3 +37,11 @@ hex = "0.4"
 clap = { version = "4", features = ["derive"] }
 directories = "6"
 rpassword = "7"
+
+# Size-optimised build of the web UI, used by `trunk build --release`
+# (data-cargo-profile-release in crates/frontend/index.html).
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
