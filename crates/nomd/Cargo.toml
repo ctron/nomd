@@ -3,7 +3,13 @@ name = "nomd"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Personal work desk with linked AI coding sessions"
+
+# Prebuilt binaries from the GitHub release (see .github/workflows/release.yaml)
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ binary-ext }"
+pkg-fmt = "bin"
 
 [dependencies]
 rand = { workspace = true }

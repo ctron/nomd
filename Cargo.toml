@@ -8,6 +8,7 @@ exclude = ["crates/frontend"]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
+repository = "https://github.com/ctron/nomd"
 
 [workspace.dependencies]
 nomd-common = { path = "crates/common" }

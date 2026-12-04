@@ -7,6 +7,23 @@ which machine, how to resume).
 Rust everywhere: Leptos (CSR, WASM via trunk) frontend, Actix + SeaORM backend,
 SQLite. Everything ships as one `nomd` binary.
 
+## Install
+
+Prebuilt binaries for Linux (x86_64, aarch64), macOS (x86_64, Apple silicon) and Windows (x86_64)
+are attached to each [GitHub release](https://github.com/ctron/nomd/releases), with the web UI
+embedded. Download the one for your platform and put it on your `PATH` as `nomd`, or let
+[cargo binstall](https://github.com/cargo-bins/cargo-binstall) do it:
+
+```sh
+cargo binstall --git https://github.com/ctron/nomd nomd
+```
+
+### Releasing
+
+Set the version in `Cargo.toml` (`[workspace.package]`), commit, and push a matching tag such as
+`v0.1.0`. The release workflow builds the binaries and creates the GitHub release with generated
+notes. A tag with a pre-release suffix (`v0.1.0-rc.1`) is marked as a pre-release.
+
 ## Quickstart
 
 ```sh
