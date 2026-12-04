@@ -218,7 +218,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
     }
     if newer {
         let activity = clip_opt(r.activity, MAX_ACTIVITY).or_else(|| {
-            if r.state == Some(SessionState::Waiting) {
+            if matches!(r.state, Some(SessionState::Waiting | SessionState::FollowUp)) {
                 clip_opt(r.last_message.clone(), MAX_ACTIVITY)
             } else {
                 None

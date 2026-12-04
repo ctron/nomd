@@ -81,6 +81,13 @@ async fn machine_login_and_reports() {
     assert_eq!(s4.state, SessionState::Ended);
     assert_eq!(s4.activity, None);
 
+    // a finished turn ending with a question: shows the question
+    let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "follow_up", "last_message": "Shall I commit?"}))
+        .to_request();
+    let follow_up: Session = test::call_and_read_body_json(&app, req).await;
+    assert_eq!((follow_up.state, follow_up.activity.as_deref()), (SessionState::FollowUp, Some("Shall I commit?")));
+
     let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
         .set_json(json!({"agent": "claude", "external_id": "abc", "state": "waiting", "last_message": "Which suite?"}))
         .to_request();

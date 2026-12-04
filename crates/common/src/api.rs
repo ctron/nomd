@@ -601,6 +601,9 @@ string_enum!(SessionState {
     Active = "active",
     /// The agent needs input or a permission decision
     Waiting = "waiting",
+    /// Turn finished with a question the user may follow up on (e.g. "Shall
+    /// I commit?"); nothing is blocked
+    FollowUp = "follow_up",
     /// Turn finished, waiting for the next prompt
     Idle = "idle",
     /// The agent process exited (the session can be resumed)
@@ -618,6 +621,7 @@ impl SessionState {
     pub fn label(self) -> &'static str {
         match self {
             Self::Waiting => "needs input",
+            Self::FollowUp => "follow-up",
             other => other.as_str(),
         }
     }

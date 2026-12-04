@@ -385,6 +385,7 @@ fn message_after_handoff(s: &Session) -> Option<LastState<'_>> {
 fn session_preview(s: &Session) -> [Option<(&'static str, &str)>; 3] {
     match s.state {
         SessionState::Waiting => [waiting_text(s).map(|text| ("Needs input", text)), None, None],
+        SessionState::FollowUp => [s.activity.as_deref().map(|text| ("Follow-up", text)), None, None],
         SessionState::Active => [
             s.last_prompt.as_deref().map(|text| ("Last prompt", text)),
             s.last_message.as_deref().map(|text| ("Last message", text)),
@@ -499,6 +500,11 @@ fn card_preview_follows_the_session_state() {
     s.activity = None;
     assert_eq!(session_preview(&s), [None, None, None]);
 
+    s.state = SessionState::FollowUp;
+    s.activity = Some("Should I commit?".into());
+    assert_eq!(session_preview(&s), [Some(("Follow-up", "Should I commit?")), None, None]);
+    s.activity = None;
+
     s.state = SessionState::Idle;
     s.recap = Some("The suite passed".into());
     assert_eq!(session_preview(&s), [Some(("Last known state", "The suite passed")), None, None]);
@@ -540,6 +546,7 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             let latest = match s.state {
                 SessionState::Active => s.last_message.as_deref().map(|text| ("Last message", text.to_string(), s.last_message_at)),
                 SessionState::Waiting => waiting_text(&s).map(|text| ("Needs input", text.to_string(), None)),
+                SessionState::FollowUp => s.last_message.as_deref().map(|text| ("Last message", text.to_string(), s.last_message_at)),
                 _ => message_after_handoff(&s).or_else(|| s.last_state()).map(|l| (l.label, l.text.to_string(), l.at)),
             };
             let action = (s.state == SessionState::Active).then(|| current_action(&s).map(str::to_string)).flatten();

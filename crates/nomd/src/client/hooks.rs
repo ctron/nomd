@@ -274,28 +274,37 @@ fn asking(r: &mut SessionReport, v: &Value, opts: &HookOptions) {
     }
 }
 
-/// End of a turn: waiting for an answer when the agent's last message ends
-/// with a question, otherwise idle (nothing more to do until the next prompt).
+/// End of a turn: a follow-up when the agent's last message ends with a
+/// question (the agent isn't blocked, the user may answer), otherwise idle
+/// (nothing more to do until the next prompt). Only the question tool and
+/// permission prompts make a session wait for input.
 fn stopped(r: &mut SessionReport, v: &Value, opts: &HookOptions) {
     let message = str_field(v, "last_assistant_message");
-    if message.as_deref().is_some_and(ends_with_question) {
-        r.state = Some(SessionState::Waiting);
-        r.event = Some("question".into());
-    } else {
-        r.state = Some(SessionState::Idle);
-        r.event = Some("stop".into());
+    match message.as_deref().and_then(trailing_question) {
+        Some(question) => {
+            r.state = Some(SessionState::FollowUp);
+            r.event = Some("follow_up".into());
+            if opts.send_messages {
+                r.activity = Some(question.to_string());
+            }
+        }
+        None => {
+            r.state = Some(SessionState::Idle);
+            r.event = Some("stop".into());
+        }
     }
     if opts.send_messages {
         r.last_message = message;
     }
 }
 
-/// Does the message end with a question? Its last line, without trailing
-/// markdown emphasis, closing brackets or quotes, ends with `?`.
-fn ends_with_question(message: &str) -> bool {
-    let last = message.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or_default();
+/// The question the message ends with: its last line, when that (without
+/// trailing markdown emphasis, closing brackets or quotes) ends with `?`.
+fn trailing_question(message: &str) -> Option<&str> {
+    let last = message.lines().map(str::trim).rfind(|l| !l.is_empty())?;
     last.trim_end_matches(['*', '_', '`', ')', ']', '"', '\'', '”', '’', ' '])
         .ends_with(['?', '？'])
+        .then(|| last.trim_matches(['*', '_']).trim())
 }
 
 /// How much of the end of a transcript is searched for messages and recaps.
@@ -455,15 +464,22 @@ mod tests {
         assert_eq!(ev(post), Some((Some(SessionState::Active), Some("answered".into()))));
 
         let stop = |m: &str| ev(json!({"hook_event_name": "Stop", "last_assistant_message": m}));
-        assert_eq!(stop("Shall I commit?"), waiting("question"));
-        assert_eq!(stop("Done.\n\n**Which one do you prefer?**\n"), waiting("question"));
-        assert_eq!(stop("Is it (a) or (b?)"), waiting("question"));
+        let follow_up = Some((Some(SessionState::FollowUp), Some("follow_up".into())));
+        assert_eq!(stop("Shall I commit?"), follow_up);
+        assert_eq!(stop("Done.\n\n**Which one do you prefer?**\n"), follow_up);
+        assert_eq!(stop("Is it (a) or (b?)"), follow_up);
         assert_eq!(stop("What does `x?` do: it unwraps."), Some((Some(SessionState::Idle), Some("stop".into()))));
         assert_eq!(stop("All tests pass."), Some((Some(SessionState::Idle), Some("stop".into()))));
         // detected even when messages aren't sent
         let quiet = HookOptions { send_prompts: true, send_messages: false };
         let r = ClaudeCode.parse(&json!({"session_id": "s", "hook_event_name": "Stop", "last_assistant_message": "OK?"}), &quiet).unwrap();
-        assert_eq!((r.state, r.last_message), (Some(SessionState::Waiting), None));
+        assert_eq!((r.state, r.last_message, r.activity), (Some(SessionState::FollowUp), None, None));
+        // the question itself is shown, not the start of the message
+        let loud = HookOptions { send_prompts: true, send_messages: true };
+        let m = "The change is in two files.\n\n**Should I commit it to main?**";
+        let r = ClaudeCode.parse(&json!({"session_id": "s", "hook_event_name": "Stop", "last_assistant_message": m}), &loud).unwrap();
+        assert_eq!(r.activity.as_deref(), Some("Should I commit it to main?"));
+        assert_eq!(r.last_message.as_deref(), Some(m));
     }
 
     #[test]
@@ -514,7 +530,7 @@ mod tests {
         let r = p(with("PostToolUse", json!({"tool_name": "request_user_input", "tool_input": {}, "tool_response": "a"}))).unwrap();
         assert_eq!(r.state, Some(SessionState::Active));
         let r = p(with("Stop", json!({"stop_hook_active": false, "last_assistant_message": "Which port should it use?"}))).unwrap();
-        assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Waiting), Some("question")));
+        assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::FollowUp), Some("follow_up")));
 
         assert_eq!(Codex.reply(&base("Stop")), Some("{}"));
         assert_eq!(Codex.reply(&base("UserPromptSubmit")), None);

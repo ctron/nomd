@@ -342,7 +342,7 @@ fn pick_session(sessions: Vec<Session>, machine: &str, cwd: &str, ids: &[(&str, 
         .collect();
     candidates.sort_by_key(|s| {
         (
-            !matches!(s.state, SessionState::Active | SessionState::Waiting | SessionState::Idle),
+            !matches!(s.state, SessionState::Active | SessionState::Waiting | SessionState::FollowUp | SessionState::Idle),
             std::cmp::Reverse(s.last_activity_at),
         )
     });

@@ -253,6 +253,7 @@ button.copy.copy-failed { background: var(--error); color: white; }
 .pill.agent { background: #ece5ff; color: #5b3cc4; text-transform: none; }
 .pill.session-active { background: #dbe7ff; color: #1f4fbf; }
 .pill.session-waiting { background: #fff0cc; color: #8a5a00; }
+.pill.session-follow_up { background: #e3f3ea; color: #1d6b45; }
 .pill.session-idle { background: var(--bg); color: var(--muted); }
 .pill.session-ended { background: #e9e9ec; color: #55555c; }
 .pill.session-archived { background: none; color: var(--muted); border: 1px dashed var(--border); }
