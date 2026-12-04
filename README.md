@@ -18,12 +18,6 @@ embedded. Download the one for your platform and put it on your `PATH` as `nomd`
 cargo binstall --git https://github.com/ctron/nomd nomd
 ```
 
-### Releasing
-
-Set the version in `Cargo.toml` (`[workspace.package]`), commit, and push a matching tag such as
-`v0.1.0`. The release workflow builds the binaries and creates the GitHub release with generated
-notes. A tag with a pre-release suffix (`v0.1.0-rc.1`) is marked as a pre-release.
-
 ## Quickstart
 
 ```sh
@@ -136,11 +130,7 @@ nomd mcp             # MCP server (stdio) for agents: desk tools and handoff not
 
 ## Development
 
-```sh
-just dev-frontend   # trunk watch → crates/frontend/dist (served from disk in debug builds)
-just dev-server     # cargo watch, restarts `nomd serve`
-just test
-```
+See [DEVELOPMENT.md](DEVELOPMENT.md) for building, testing and releasing.
 
 ## Configuration
 
