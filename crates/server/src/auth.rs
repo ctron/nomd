@@ -1,9 +1,15 @@
 //! Authentication: session cookie for the browser, bearer tokens for machines.
 
-use crate::{AppState, error::ApiError, service};
+use crate::{AppState, SESSION_COOKIE, error::ApiError, service};
 use actix_session::Session;
 use actix_web::{
-    FromRequest, HttpRequest, HttpResponse, dev::Payload, http::Method, http::header, web,
+    Error, FromRequest, HttpRequest, HttpResponse,
+    body::MessageBody,
+    cookie::time::Duration,
+    dev::{Payload, ServiceRequest, ServiceResponse},
+    http::{Method, header},
+    middleware::Next,
+    web,
 };
 use nomd_common::{
     CSRF_HEADER, CSRF_VALUE,
@@ -12,6 +18,31 @@ use nomd_common::{
 use std::{future::Future, pin::Pin};
 
 const SESSION_USER: &str = "user_id";
+struct RememberLogin;
+
+// SessionMiddleware writes the encrypted cookie after the login handler returns.
+pub async fn persist_login<B: MessageBody>(
+    req: ServiceRequest,
+    next: Next<B>,
+    ttl: Duration,
+) -> Result<ServiceResponse<B>, Error> {
+    let mut res = next.call(req).await?;
+    let response = res.response_mut();
+    if response.extensions_mut().remove::<RememberLogin>().is_none() {
+        return Ok(res);
+    }
+
+    let cookie = response
+        .cookies()
+        .find(|cookie| cookie.name() == SESSION_COOKIE)
+        .map(|cookie| cookie.into_owned());
+    if let Some(mut cookie) = cookie {
+        cookie.set_max_age(ttl);
+        response.del_cookie(SESSION_COOKIE);
+        response.add_cookie(&cookie).map_err(actix_web::error::ErrorInternalServerError)?;
+    }
+    Ok(res)
+}
 
 pub fn routes(cfg: &mut web::ServiceConfig) {
     cfg.route("/auth/login", web::post().to(login))
@@ -111,11 +142,15 @@ async fn login(
         .insert(SESSION_USER, user.id)
         .map_err(|e| ApiError::Internal(anyhow::anyhow!("session: {e}")))?;
     tracing::info!(user = %user.username, "login");
-    Ok(HttpResponse::Ok().json(Me {
+    let mut response = HttpResponse::Ok().json(Me {
         id: user.id,
         move_links: user.move_links.parse().unwrap_or_default(),
         username: user.username,
-    }))
+    });
+    if body.remember_me {
+        response.extensions_mut().insert(RememberLogin);
+    }
+    Ok(response)
 }
 
 async fn logout(req: HttpRequest, session: Session) -> Result<HttpResponse, ApiError> {

@@ -69,6 +69,7 @@ impl Default for DatabaseSection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthSection {
+    /// Cookie lifetime for remembered browser logins.
     #[serde(with = "humantime_serde")]
     pub session_ttl: Duration,
     /// Set to true when served via HTTPS.
@@ -151,7 +152,7 @@ data_dir = "./data"
 url = "sqlite://./data/nomd.db?mode=rwc"
 
 [auth]
-# Lifetime of a browser login
+# Lifetime of a remembered browser login
 session_ttl = "30days"
 # Set to true when served via HTTPS
 cookie_secure = false

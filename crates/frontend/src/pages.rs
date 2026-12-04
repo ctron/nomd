@@ -12,11 +12,13 @@ pub fn Login() -> impl IntoView {
     let navigate = use_navigate();
     let username = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
+    let remember_me = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
 
     let submit = Action::new_local(move |_: &()| {
         let (u, p) = (username.get_untracked(), password.get_untracked());
-        async move { api::login(u, p).await }
+        let remember = remember_me.get_untracked();
+        async move { api::login(u, p, remember).await }
     });
 
     Effect::new(move |_| match submit.value().get() {
@@ -45,6 +47,10 @@ pub fn Login() -> impl IntoView {
             <label>
                 "Password"
                 <input type="password" autocomplete="current-password" bind:value=password />
+            </label>
+            <label class="remember-me">
+                <input type="checkbox" bind:checked=remember_me />
+                "Remember me"
             </label>
             {move || error.get().map(|e| view! { <div class="error">{e}</div> })}
             <button type="submit" disabled=move || submit.pending().get()>

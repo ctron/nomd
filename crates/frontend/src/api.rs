@@ -89,8 +89,9 @@ pub async fn me() -> Result<Me, ApiError> {
     get("/api/me").await
 }
 
-pub async fn login(username: String, password: String) -> Result<Me, ApiError> {
-    match send(Request::post("/api/auth/login"), &LoginRequest { username, password }).await {
+pub async fn login(username: String, password: String, remember_me: bool) -> Result<Me, ApiError> {
+    let body = LoginRequest { username, password, remember_me };
+    match send(Request::post("/api/auth/login"), &body).await {
         Err(ApiError::Unauthorized) => Err(ApiError::Status(401, "invalid username or password".into())),
         other => other,
     }

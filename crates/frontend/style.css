@@ -36,6 +36,7 @@ main { padding: 1.5rem; }
   display: flex; flex-direction: column; gap: .8rem;
 }
 .login h1 { margin: 0 0 .5rem; font-size: 1.4rem; }
+.login .remember-me { flex-direction: row; align-items: center; gap: .5rem; }
 label { display: flex; flex-direction: column; gap: .25rem; font-size: .9rem; color: var(--muted); }
 input {
   font: inherit; padding: .5rem .6rem; border-radius: 6px;

@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
+    #[serde(default)]
+    pub remember_me: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

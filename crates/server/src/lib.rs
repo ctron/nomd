@@ -12,7 +12,7 @@ pub mod service;
 
 pub use sea_orm;
 
-use actix_session::{SessionMiddleware, config::PersistentSession, storage::CookieSessionStore};
+use actix_session::{SessionMiddleware, storage::CookieSessionStore};
 use actix_web::{App, HttpServer, cookie::SameSite, middleware, web};
 use nomd_common::config::ServerConfig;
 use sea_orm::DatabaseConnection;
@@ -75,9 +75,9 @@ pub async fn run(config: ServerConfig, db: DatabaseConnection) -> anyhow::Result
                     .cookie_secure(secure)
                     .cookie_http_only(true)
                     .cookie_same_site(SameSite::Strict)
-                    .session_lifecycle(PersistentSession::default().session_ttl(ttl))
                     .build(),
             )
+            .wrap(middleware::from_fn(move |req, next| auth::persist_login(req, next, ttl)))
             .wrap(middleware::Logger::new("%r %s %Dms").exclude("/api/events"))
             .configure(configure)
     })
