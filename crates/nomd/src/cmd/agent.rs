@@ -220,6 +220,44 @@ pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow:
     Ok(added)
 }
 
+/// Do these hook settings call nomd, but not for every tool? Installations
+/// of older versions only hooked the question and todo tools, so the desk
+/// never sees the agent's other tool use (its progress).
+fn misses_tool_hooks(settings: &Value, agent: Agent) -> bool {
+    let Some(hooks) = settings.get("hooks").and_then(Value::as_object) else {
+        return false;
+    };
+    let calls_nomd = |g: &Value| {
+        g.get("hooks")
+            .and_then(Value::as_array)
+            .is_some_and(|hs| hs.iter().any(|h| is_nomd_hook(h, agent)))
+    };
+    let groups = |event: &str| hooks.get(event).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let installed = hooks.values().filter_map(Value::as_array).flatten().any(calls_nomd);
+    installed
+        && ["PreToolUse", "PostToolUse"].iter().any(|event| {
+            !groups(event)
+                .iter()
+                .any(|g| calls_nomd(g) && g.get("matcher").and_then(Value::as_str).is_none_or(|m| m.is_empty() || m == "*"))
+        })
+}
+
+/// The Claude Code settings files (of all scopes, as seen from `cwd`) whose
+/// nomd hooks are outdated and need `nomd agent init claude` again.
+pub fn outdated_claude_hooks(cwd: &Path) -> Vec<PathBuf> {
+    [Scope::User, Scope::Project, Scope::Local]
+        .into_iter()
+        .filter_map(|scope| claude_settings_path(scope).ok())
+        .map(|p| if p.is_relative() { cwd.join(p) } else { p })
+        .filter(|p| {
+            std::fs::read_to_string(p)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .is_some_and(|s| misses_tool_hooks(&s, Agent::Claude))
+        })
+        .collect()
+}
+
 fn write_json(path: &Path, value: &Value) -> anyhow::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
@@ -410,6 +448,23 @@ mod tests {
         assert_eq!(groups[1]["hooks"][0]["command"], "nomd hook claude");
         assert!(groups[1].get("matcher").is_none());
         assert!(merge_hooks(&mut s, Agent::Claude, "nomd hook claude").unwrap().is_empty());
+    }
+
+    #[test]
+    fn detects_hooks_missing_tool_use() {
+        let old = json!({"hooks": {
+            "Stop": [{"hooks": [{"type": "command", "command": "nomd hook claude"}]}],
+            "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "nomd hook claude"}]}],
+            "PostToolUse": [{"matcher": "TodoWrite", "hooks": [{"type": "command", "command": "nomd hook claude"}]}]
+        }});
+        assert!(misses_tool_hooks(&old, Agent::Claude));
+        let mut upgraded = old.clone();
+        merge_hooks(&mut upgraded, Agent::Claude, "nomd hook claude").unwrap();
+        assert!(!misses_tool_hooks(&upgraded, Agent::Claude));
+        // nomd not installed here (maybe in another scope): nothing to say
+        let other = json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook claude"}]}]}});
+        assert!(!misses_tool_hooks(&other, Agent::Claude));
+        assert!(!misses_tool_hooks(&json!({}), Agent::Claude));
     }
 
     #[test]

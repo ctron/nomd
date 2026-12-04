@@ -24,6 +24,11 @@ pub async fn run(config_path: Option<PathBuf>, agent: String) -> anyhow::Result<
         && let Some(reply) = a.reply(p)
     {
         println!("{reply}");
+    } else if let Some(p) = &payload
+        && let Some(warning) = outdated_hooks_warning(&agent, p)
+    {
+        // shown to the user, not to the model
+        println!("{}", serde_json::json!({ "systemMessage": warning }));
     }
     // do not disturb the agent
     Ok(())
@@ -75,4 +80,27 @@ async fn handle(
         report.start_token = std::env::var("NOMD_START").ok().filter(|t| !t.is_empty());
     }
     spool::deliver(&client, super::report::enrich(&client, report)).await
+}
+
+/// At the start of a Claude Code session: a hint when nomd's hooks were
+/// installed by an older version and miss the agent's tool use.
+fn outdated_hooks_warning(agent: &str, payload: &serde_json::Value) -> Option<String> {
+    if !matches!(agent, "claude" | "claude-code")
+        || payload.get("hook_event_name").and_then(serde_json::Value::as_str) != Some("SessionStart")
+    {
+        return None;
+    }
+    let cwd = payload
+        .get("cwd")
+        .and_then(serde_json::Value::as_str)
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())?;
+    let outdated = super::agent::outdated_claude_hooks(&cwd);
+    (!outdated.is_empty()).then(|| {
+        let files = outdated.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ");
+        format!(
+            "nomd: the hooks in {files} are outdated and don't report tool use; \
+             run `nomd agent init claude` (with the same --scope) to update them"
+        )
+    })
 }
