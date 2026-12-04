@@ -9,7 +9,7 @@ SQLite. Everything ships as one `nomd` binary.
 
 ## Install
 
-Prebuilt binaries for Linux (x86_64, aarch64), macOS (x86_64, Apple silicon) and Windows (x86_64)
+Prebuilt binaries for Linux (x86_64, aarch64), macOS (Apple silicon) and Windows (x86_64)
 are attached to each [GitHub release](https://github.com/ctron/nomd/releases), with the web UI
 embedded. Download the one for your platform and put it on your `PATH` as `nomd`, or let
 [cargo binstall](https://github.com/cargo-bins/cargo-binstall) do it:

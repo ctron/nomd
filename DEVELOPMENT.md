@@ -21,7 +21,6 @@ The workflow builds the web UI once, then a plain `nomd` binary (no archive) for
 | --- | --- |
 | Linux x86_64 | `nomd-x86_64-unknown-linux-gnu` |
 | Linux aarch64 | `nomd-aarch64-unknown-linux-gnu` |
-| macOS x86_64 | `nomd-x86_64-apple-darwin` |
 | macOS Apple silicon | `nomd-aarch64-apple-darwin` |
 | Windows x86_64 | `nomd-x86_64-pc-windows-msvc.exe` |
 
