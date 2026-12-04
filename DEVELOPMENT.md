@@ -10,10 +10,30 @@ just test
 
 Releases are built by `.github/workflows/release.yaml` when a version tag is pushed.
 
-1. Set the version in `Cargo.toml` (`[workspace.package]`), run `cargo check` so `Cargo.lock`
-   follows, and commit.
-2. Push a matching tag, e.g. `git tag v0.1.0 && git push origin v0.1.0`. The workflow fails if
-   the tag does not match the version of the `nomd` crate.
+1. Uptick the version in `Cargo.toml` (`[workspace.package]`). The frontend is a separate crate:
+   set the same version in `crates/frontend/Cargo.toml`.
+2. Refresh the dependencies, for the workspace and the frontend (it has its own `Cargo.lock`):
+
+   ```sh
+   cargo update
+   cargo update --manifest-path crates/frontend/Cargo.toml
+   ```
+
+   Then run the tests (`just test`) and commit the version and lock files.
+3. Tag that commit with the version, prefixed by `v`. Use a pre-release suffix for a release
+   candidate:
+
+   ```sh
+   git tag v0.1.0        # or v0.1.0-rc.1
+   ```
+
+   The tag must match the version in `Cargo.toml`: the workflow fails otherwise, before it builds
+   anything.
+4. Push the commit together with the tag:
+
+   ```sh
+   git push --atomic origin main v0.1.0
+   ```
 
 The workflow builds the web UI once, then a plain `nomd` binary (no archive) for each target:
 
