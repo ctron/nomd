@@ -64,6 +64,29 @@ fn id_attr(el: &Element, attr: &str) -> Option<i64> {
     el.get_attribute(attr)?.parse().ok()
 }
 
+pub fn confirm_delete_node(state: DeskState, id: i64) {
+    let Some(node) = state.node(id) else { return };
+    let message = node.with_untracked(|n| {
+        if let Some(desk) = n.target_desk_id {
+            state.desks.with_untracked(|desks| {
+                let name = desks.get(&desk).map_or(&n.title, |d| &d.name);
+                format!("Remove the desk link to \"{name}\"?")
+            })
+        } else {
+            format!("Delete \"{}\"?", n.title)
+        }
+    });
+    if !window().confirm_with_message(&message).unwrap_or(false) {
+        return;
+    }
+    spawn_local(async move {
+        match api::delete_node(id).await {
+            Ok(()) => state.remove_node(id),
+            Err(e) => state.show_error(e.to_string()),
+        }
+    });
+}
+
 /// Delete a connection (also from other views, via the change feed).
 pub fn delete_edge(state: DeskState, id: i64) {
     spawn_local(async move {
@@ -327,7 +350,7 @@ pub fn Canvas(
         create_node_at(state, x, y);
     };
 
-    // Del removes the selected connection, unless typing in a field
+    // Del acts on the selection unless typing in a field.
     let keys = window_event_listener(ev::keydown, move |ev| {
         if ev.key() != "Delete" || ev.repeat() {
             return;
@@ -339,9 +362,16 @@ pub fn Canvas(
         if typing {
             return;
         }
-        if let Selection::Edge(id) = state.selection.get_untracked() {
-            ev.prevent_default();
-            delete_edge(state, id);
+        match state.selection.get_untracked() {
+            Selection::Node(id) => {
+                ev.prevent_default();
+                confirm_delete_node(state, id);
+            }
+            Selection::Edge(id) => {
+                ev.prevent_default();
+                delete_edge(state, id);
+            }
+            Selection::None | Selection::Sessions => {}
         }
     });
     on_cleanup(move || keys.remove());

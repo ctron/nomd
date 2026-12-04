@@ -115,21 +115,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
         });
     };
 
-    let delete = move |_| {
-        let title = node.with_untracked(|n| n.title.clone());
-        if !window()
-            .confirm_with_message(&format!("Delete \"{title}\"?"))
-            .unwrap_or(false)
-        {
-            return;
-        }
-        spawn_local(async move {
-            match api::delete_node(id).await {
-                Ok(()) => state.remove_node(id),
-                Err(e) => state.show_error(e.to_string()),
-            }
-        });
-    };
+    let delete = move |_| super::canvas::confirm_delete_node(state, id);
 
     let edited = move || dirty.set(true);
 
@@ -326,14 +312,7 @@ fn PortalPanel(state: DeskState, node: RwSignal<Node>, desk: i64) -> impl IntoVi
             .unwrap_or_else(|| node.with(|n| n.title.clone()))
     };
     let cards = move || state.desks.with(|m| m.get(&desk).and_then(|d| d.cards)).unwrap_or(0);
-    let remove = move |_| {
-        spawn_local(async move {
-            match api::delete_node(id).await {
-                Ok(()) => state.remove_node(id),
-                Err(e) => state.show_error(e.to_string()),
-            }
-        });
-    };
+    let remove = move |_| super::canvas::confirm_delete_node(state, id);
     view! {
         <aside class="inspector">
             <div class="portal-panel">
