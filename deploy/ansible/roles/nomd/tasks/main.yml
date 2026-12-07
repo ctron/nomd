@@ -165,5 +165,6 @@
     - nomd_restore_backup | length > 0
   ansible.builtin.debug:
     msg: >-
-      {{ nomd_data_dir }}/nomd.db exists, so nomd_restore_backup was not restored. To replace the
-      server's data, stop nomd and run nomd backup restore --force on the host.
+      The server has its data ({{ nomd_data_dir }}/nomd.db), so nomd_restore_backup is left alone:
+      it only sets up a new server. To replace the data, stop nomd and run
+      nomd backup restore --force on the host.

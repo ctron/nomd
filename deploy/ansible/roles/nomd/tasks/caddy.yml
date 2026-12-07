@@ -1,5 +1,12 @@
 # Caddy terminates TLS and gets and renews the Let's Encrypt certificate by
 # itself (HTTP-01/TLS-ALPN-01 challenges on ports 80/443).
+# A fresh Debian or Ubuntu host may have no package lists yet.
+- name: Update the package cache
+  when: ansible_facts['os_family'] == 'Debian'
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
 - name: Install caddy
   ansible.builtin.package:
     name: caddy
