@@ -16,6 +16,7 @@ mod m0013_start_prompt_hash;
 mod m0013_pinned_desks;
 mod m0014_session_activity;
 mod m0015_session_summary_at;
+mod m0016_ref_ci;
 
 pub struct Migrator;
 
@@ -39,6 +40,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0013_pinned_desks::Migration),
             Box::new(m0014_session_activity::Migration),
             Box::new(m0015_session_summary_at::Migration),
+            Box::new(m0016_ref_ci::Migration),
         ]
     }
 }

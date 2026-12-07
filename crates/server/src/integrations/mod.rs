@@ -7,7 +7,7 @@ pub mod jira;
 pub mod secrets;
 
 use chrono::{DateTime, Utc};
-use nomd_common::api::{IntegrationAuth, IntegrationKind, NodeKind, RefKind, RefStatus};
+use nomd_common::api::{CiStatus, IntegrationAuth, IntegrationKind, NodeKind, RefKind, RefStatus};
 use nomd_common::config::IntegrationsSection;
 use nomd_entity::integration;
 use reqwest::{RequestBuilder, Response, StatusCode};
@@ -69,6 +69,8 @@ pub struct Item {
     pub state: String,
     pub status: RefStatus,
     pub assignee: Option<String>,
+    /// CI of an open PR (only fetched for a single PR, not in searches)
+    pub ci: Option<CiStatus>,
     /// The kind a card made from it gets
     pub node_kind: NodeKind,
 }

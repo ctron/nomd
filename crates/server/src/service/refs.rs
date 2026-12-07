@@ -25,6 +25,7 @@ pub fn to_api(r: reference::Model, desk_id: i64) -> Result<Ref, ApiError> {
         state: r.state,
         status: r.status.and_then(|s| s.parse().ok()),
         assignee: r.assignee,
+        ci: r.ci.and_then(|s| s.parse().ok()),
         fetch_error: r.fetch_error,
         fetched_at: r.fetched_at,
     })

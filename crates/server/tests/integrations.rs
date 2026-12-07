@@ -46,6 +46,8 @@ struct Mock {
     /// "jira1/KEY-1" → issue
     jira: HashMap<String, Value>,
     rate_limited: bool,
+    /// head sha → (check runs, commit statuses); PR "o/r/4" has head sha "o-r-4"
+    checks: HashMap<String, (Value, Value)>,
     /// (path, Authorization header)
     requests: Vec<(String, Option<String>)>,
     /// (path, jql) of JIRA searches
@@ -100,6 +102,12 @@ async fn mock(req: HttpRequest, body: web::Bytes, m: web::Data<Shared>) -> HttpR
                 None => HttpResponse::NotFound().json(json!({"message": "Not Found"})),
             }
         }
+        ["gh", "repos", o, r, "pulls", n] => HttpResponse::Ok().json(json!({"head": {"sha": format!("{o}-{r}-{n}")}})),
+        ["gh", "repos", _, _, "commits", sha, what] => match (m.checks.get(*sha), *what) {
+            (Some((runs, _)), "check-runs") => HttpResponse::Ok().json(runs),
+            (Some((_, statuses)), "status") => HttpResponse::Ok().json(statuses),
+            _ => HttpResponse::NotFound().json(json!({"message": "Not Found"})),
+        },
         ["gh", "search", "issues"] => {
             let items: Vec<&Value> = m.github.values().collect();
             HttpResponse::Ok().json(json!({"total_count": items.len(), "items": items}))
@@ -279,6 +287,54 @@ async fn fetching_referenced_issues() {
     // the two imported cards (inbox; one of them is "doing"); the done card's five wait
     assert_eq!(service::ref_sync::refresh_stale(&state, later).await.unwrap(), 2);
     assert_eq!(service::ref_sync::refresh_stale(&state, now + chrono::Duration::hours(25)).await.unwrap(), 7);
+}
+
+#[actix_web::test]
+async fn ci_of_open_prs() {
+    let (db, ta, _) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+    let m: Shared = Arc::default();
+    let pr = |n: u64, extra: Value| {
+        let mut v = gh_issue("o/r", n, "A PR", json!({"html_url": format!("https://github.com/o/r/pull/{n}"), "pull_request": {"merged_at": null}}));
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    };
+    let runs = |status: &str, conclusion: Value| json!({"check_runs": [{"status": "completed", "conclusion": "success"}, {"status": status, "conclusion": conclusion}]});
+    {
+        let mut m = m.lock().unwrap();
+        m.github.insert("o/r/4".into(), pr(4, json!({})));
+        m.github.insert("o/r/5".into(), pr(5, json!({})));
+        m.github.insert("o/r/6".into(), pr(6, json!({"state": "closed"})));
+        m.checks.insert("o-r-4".into(), (runs("in_progress", Value::Null), json!({"statuses": [{"state": "success"}]})));
+        // PR 5: no checks visible (404) → no CI status, but no error either
+        m.checks.insert("o-r-6".into(), (runs("completed", json!("failure")), json!({"statuses": []})));
+    }
+    let mock = start_mock(m.clone());
+    let r = call!(app, post, &ta, "/api/integrations", json!({
+        "kind": "github", "auth": "token", "secret": "good", "api_url": format!("{mock}/gh")
+    }));
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let desk: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let card: Node = json_of!(app, post, &ta, format!("/api/desks/{}/nodes", desk.id), json!({"title": "PRs"}));
+    let refs_uri = format!("/api/nodes/{}/refs", card.id);
+    for n in [4, 5, 6] {
+        assert_eq!(call!(app, post, &ta, refs_uri, json!({"url": format!("https://github.com/o/r/pull/{n}")})).status(), StatusCode::CREATED);
+    }
+    let refs: Vec<Ref> = json_of!(app, post, &ta, format!("{refs_uri}/refresh"), json!(null));
+    let got: Vec<_> = refs.iter().map(|r| (r.key.as_str(), r.ci, r.fetch_error.as_deref())).collect();
+    assert_eq!(got, [("o/r#4", Some(CiStatus::Pending), None), ("o/r#5", None, None), ("o/r#6", None, None)], "closed PRs: not asked");
+    assert_eq!(count(&m, "/gh/repos/o/r/commits/o-r-6"), 0);
+
+    // running CI is refreshed after a minute, the others after the interval
+    settle().await;
+    let now = Utc::now();
+    assert_eq!(service::ref_sync::refresh_stale(&state, now).await.unwrap(), 0, "all fresh");
+    m.lock().unwrap().checks.get_mut("o-r-4").unwrap().0 = runs("completed", json!("timed_out"));
+    assert_eq!(service::ref_sync::refresh_stale(&state, now + chrono::Duration::minutes(2)).await.unwrap(), 1);
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", desk.id), json!(null));
+    assert_eq!(snap.refs.iter().find(|r| r.key == "o/r#4").unwrap().ci, Some(CiStatus::Failure));
+    assert_eq!(service::ref_sync::refresh_stale(&state, now + chrono::Duration::minutes(4)).await.unwrap(), 0, "failed: settled");
 }
 
 #[actix_web::test]

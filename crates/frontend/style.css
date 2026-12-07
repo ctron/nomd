@@ -241,6 +241,12 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .ref-state-open { background: #dafbe1; color: #1a7f37; }
 .ref-state-active { background: #ddf4ff; color: #0969da; }
 .ref-state-closed { background: #eee6fb; color: #8250df; }
+.ref-ci { font-size: .7rem; font-weight: 700; line-height: 1; }
+.ref-ci-success { color: #1a7f37; }
+.ref-ci-pending { color: #bf8700; animation: ref-ci-pulse 1.6s ease-in-out infinite; }
+.ref-ci-failure { color: #cf222e; }
+@keyframes ref-ci-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .ref-ci-pending { animation: none; } }
 .ref-chip.ref-failed { border-style: dashed; border-color: #d1242f; }
 .ref-chip.ref-all-closed { background: #eee6fb; color: #8250df; border-color: #c8b4f0; font-weight: 600; }
 .ref-line { display: flex; align-items: center; gap: .35rem; min-width: 0; }

@@ -7,7 +7,7 @@ use crate::error::ApiError;
 use crate::integrations::{FetchError, Item, github};
 use actix_web::web;
 use chrono::{DateTime, Utc};
-use nomd_common::api::{Change, IntegrationKind, NodeStatus, Ref, RefKind};
+use nomd_common::api::{Change, CiStatus, IntegrationKind, NodeStatus, Ref, RefKind};
 use nomd_common::refs::ParsedRef;
 use nomd_entity::{desk, integration, node, reference};
 use sea_orm::{ActiveModelTrait, ColumnTrait, Condition, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set};
@@ -16,6 +16,9 @@ use std::time::Duration;
 
 /// References of done cards are refreshed this often.
 const DONE_REFRESH: chrono::Duration = chrono::Duration::days(1);
+/// Open PRs whose CI is still running are refreshed this often (or the
+/// refresh interval, if shorter).
+const CI_PENDING_REFRESH: chrono::Duration = chrono::Duration::minutes(1);
 /// At most this many references per background round.
 const BATCH: u64 = 200;
 
@@ -72,6 +75,7 @@ pub fn apply(mut am: reference::ActiveModel, result: Result<&Item, String>) -> r
             am.state = Set(Some(item.state.chars().take(60).collect()));
             am.status = Set(Some(item.status.as_str().into()));
             am.assignee = Set(item.assignee.clone());
+            am.ci = Set(item.ci.map(|c| c.as_str().into()));
             am.fetch_error = Set(None);
         }
         Err(e) => am.fetch_error = Set(Some(e.chars().take(300).collect())),
@@ -135,8 +139,8 @@ pub async fn refresh(state: &AppState, user_id: i64, list: Vec<(reference::Model
         let before = r.clone();
         let am = apply(r.into_active_model(), if duplicate { Err("listed twice".into()) } else { result.as_ref().map_err(Clone::clone) });
         let updated = am.update(&state.db).await?;
-        let changed = (updated.title.as_ref(), updated.state.as_ref(), updated.status.as_ref(), updated.assignee.as_ref(), updated.fetch_error.as_ref(), &updated.kind)
-            != (before.title.as_ref(), before.state.as_ref(), before.status.as_ref(), before.assignee.as_ref(), before.fetch_error.as_ref(), &before.kind);
+        let changed = (updated.title.as_ref(), updated.state.as_ref(), updated.status.as_ref(), updated.assignee.as_ref(), updated.ci.as_ref(), updated.fetch_error.as_ref(), &updated.kind)
+            != (before.title.as_ref(), before.state.as_ref(), before.status.as_ref(), before.assignee.as_ref(), before.ci.as_ref(), before.fetch_error.as_ref(), &before.kind);
         let api = refs::to_api(updated, desk_id)?;
         if changed {
             ctx.publish(Change::Ref(api.clone()));
@@ -204,16 +208,23 @@ pub fn spawn(state: web::Data<AppState>, user_id: i64, ids: Option<Vec<i64>>) {
 }
 
 /// References not fetched for a while: of open cards after the refresh
-/// interval, of done cards after a day. Returns how many were fetched.
+/// interval (PRs with CI running after a minute), of done cards after a day.
+/// Returns how many were fetched.
 pub async fn refresh_stale(state: &AppState, now: DateTime<Utc>) -> Result<usize, ApiError> {
     let interval = chrono::Duration::from_std(state.integrations.refresh).unwrap_or(chrono::Duration::minutes(15));
     let open_before = now - interval;
+    let pending_before = now - interval.min(CI_PENDING_REFRESH);
     let stale = reference::Entity::find()
         .filter(reference::Column::Kind.is_in(remote_kinds()))
         .filter(
             Condition::any()
                 .add(reference::Column::FetchedAt.is_null())
-                .add(reference::Column::FetchedAt.lt(open_before)),
+                .add(reference::Column::FetchedAt.lt(open_before))
+                .add(
+                    Condition::all()
+                        .add(reference::Column::Ci.eq(CiStatus::Pending.as_str()))
+                        .add(reference::Column::FetchedAt.lt(pending_before)),
+                ),
         )
         .find_also_related(node::Entity)
         .limit(BATCH)

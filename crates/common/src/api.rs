@@ -398,6 +398,9 @@ pub struct Ref {
     pub status: Option<RefStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
+    /// Overall CI result of an open GitHub PR's head commit (none: no checks)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci: Option<CiStatus>,
     /// Why the last fetch failed (no connection for the host, not visible, ...)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetch_error: Option<String>,
@@ -416,6 +419,12 @@ string_enum!(
     /// A referenced item's state, normalized: `Active` is in progress (a JIRA
     /// status of that category, a draft PR), `Closed` also means merged/done.
     RefStatus { Open = "open", Active = "active", Closed = "closed" } default Open
+);
+
+string_enum!(
+    /// The checks of a PR's head commit, combined: `Failure` if any failed,
+    /// else `Pending` if any is still running, else `Success`.
+    CiStatus { Success = "success", Pending = "pending", Failure = "failure" } default Pending
 );
 
 /// Should the card be offered to be set done: it isn't, and everything it

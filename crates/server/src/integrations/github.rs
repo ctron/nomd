@@ -1,7 +1,7 @@
 //! GitHub REST API (github.com and GitHub Enterprise).
 
 use super::{Conn, FetchError, Item, SEARCH_LIMIT, str_at};
-use nomd_common::api::{NodeKind, RefKind, RefStatus};
+use nomd_common::api::{CiStatus, NodeKind, RefKind, RefStatus};
 use serde_json::Value;
 
 /// `https://host/owner/repo/(issues|pull)/12` → (owner, repo, 12)
@@ -17,7 +17,51 @@ pub fn parse_url(url: &str) -> Option<(String, String, u64)> {
 pub async fn fetch(c: &Conn<'_>, owner: &str, repo: &str, number: u64) -> Result<Item, FetchError> {
     // the issues endpoint also covers PRs (with `pull_request.merged_at` and `draft`)
     let v = c.get(&format!("/repos/{owner}/{repo}/issues/{number}"), &[]).await?;
-    item(&v).ok_or_else(|| FetchError::Other("unexpected answer from GitHub".into()))
+    let mut item = item(&v).ok_or_else(|| FetchError::Other("unexpected answer from GitHub".into()))?;
+    if item.ref_kind == RefKind::GithubPr && item.status != RefStatus::Closed {
+        // a token may see the PR but not its checks: then there is no CI status
+        item.ci = match ci(c, owner, repo, number).await {
+            Ok(ci) => ci,
+            Err(e @ FetchError::RateLimited(_)) => return Err(e),
+            Err(_) => None,
+        };
+    }
+    Ok(item)
+}
+
+/// The combined CI status of a PR's head commit: its check runs (GitHub
+/// Actions, apps) and commit statuses (older CI systems).
+async fn ci(c: &Conn<'_>, owner: &str, repo: &str, number: u64) -> Result<Option<CiStatus>, FetchError> {
+    let pr = c.get(&format!("/repos/{owner}/{repo}/pulls/{number}"), &[]).await?;
+    let Some(sha) = str_at(&pr, &["head", "sha"]) else { return Ok(None) };
+    let runs = c.get(&format!("/repos/{owner}/{repo}/commits/{sha}/check-runs"), &[("per_page", "100")]).await?;
+    let statuses = c.get(&format!("/repos/{owner}/{repo}/commits/{sha}/status"), &[]).await?;
+    Ok(combine_ci(&runs, &statuses))
+}
+
+/// Failure wins over pending, pending over success; nothing reported: none.
+pub fn combine_ci(runs: &Value, statuses: &Value) -> Option<CiStatus> {
+    let list = |v: &Value, key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let from_runs = list(runs, "check_runs").into_iter().map(|r| {
+        if str_at(&r, &["status"]) != Some("completed") {
+            return CiStatus::Pending;
+        }
+        match str_at(&r, &["conclusion"]) {
+            Some("failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure") => CiStatus::Failure,
+            // success, neutral, skipped, stale
+            _ => CiStatus::Success,
+        }
+    });
+    let from_statuses = list(statuses, "statuses").into_iter().map(|s| match str_at(&s, &["state"]) {
+        Some("success") => CiStatus::Success,
+        Some("failure" | "error") => CiStatus::Failure,
+        _ => CiStatus::Pending,
+    });
+    from_runs.chain(from_statuses).max_by_key(|s| match s {
+        CiStatus::Success => 0,
+        CiStatus::Pending => 1,
+        CiStatus::Failure => 2,
+    })
 }
 
 pub async fn search(c: &Conn<'_>, query: &str) -> Result<Vec<Item>, FetchError> {
@@ -72,6 +116,7 @@ pub fn item(v: &Value) -> Option<Item> {
         state: state.into(),
         status,
         assignee: str_at(v, &["assignee", "login"]).map(str::to_string),
+        ci: None,
         node_kind,
     })
 }
@@ -111,6 +156,21 @@ mod tests {
         assert_eq!(pr(json!({"pull_request": {"merged_at": null}, "draft": true})).2, RefStatus::Active);
         assert_eq!(pr(json!({"state": "closed", "pull_request": {"merged_at": "2026-01-01T00:00:00Z"}})).1, "merged");
         assert_eq!(pr(json!({"state": "closed", "pull_request": {"merged_at": null}})).1, "closed");
+    }
+
+    #[test]
+    fn ci() {
+        let run = |status: &str, conclusion: Value| json!({"status": status, "conclusion": conclusion});
+        let runs = |l: Vec<Value>| json!({"total_count": l.len(), "check_runs": l});
+        let statuses = |l: &[&str]| json!({"statuses": l.iter().map(|s| json!({"state": s})).collect::<Vec<_>>()});
+        let ok = run("completed", json!("success"));
+        assert_eq!(combine_ci(&runs(vec![]), &statuses(&[])), None);
+        assert_eq!(combine_ci(&runs(vec![ok.clone(), run("completed", json!("skipped"))]), &statuses(&[])), Some(CiStatus::Success));
+        assert_eq!(combine_ci(&runs(vec![ok.clone(), run("in_progress", Value::Null)]), &statuses(&["success"])), Some(CiStatus::Pending));
+        assert_eq!(combine_ci(&runs(vec![ok.clone()]), &statuses(&["pending"])), Some(CiStatus::Pending));
+        assert_eq!(combine_ci(&runs(vec![run("queued", Value::Null)]), &statuses(&["error"])), Some(CiStatus::Failure));
+        assert_eq!(combine_ci(&runs(vec![ok, run("completed", json!("timed_out"))]), &statuses(&[])), Some(CiStatus::Failure));
+        assert_eq!(combine_ci(&json!({}), &statuses(&["success"])), Some(CiStatus::Success));
     }
 
     #[test]

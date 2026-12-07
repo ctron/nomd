@@ -3,7 +3,16 @@
 use super::state::DeskState;
 use crate::api;
 use leptos::{prelude::*, task::spawn_local};
-use nomd_common::api::{NodeStatus, Ref, RefKind, all_refs_closed};
+use nomd_common::api::{CiStatus, NodeStatus, Ref, RefKind, all_refs_closed};
+
+/// Symbol and words for a PR's CI status.
+fn ci_label(ci: CiStatus) -> (&'static str, &'static str) {
+    match ci {
+        CiStatus::Success => ("✓", "CI passed"),
+        CiStatus::Pending => ("●", "CI running"),
+        CiStatus::Failure => ("✗", "CI failed"),
+    }
+}
 
 fn label(kind: RefKind) -> &'static str {
     match kind {
@@ -39,12 +48,17 @@ pub fn RefChip(r: Ref) -> impl IntoView {
         let status = r.status.unwrap_or_default();
         view! { <span class=format!("ref-state ref-state-{}", status.as_str())>{s}</span> }
     });
+    let ci = r.ci.map(|ci| {
+        let (symbol, words) = ci_label(ci);
+        view! { <span class=format!("ref-ci ref-ci-{}", ci.as_str()) aria-label=words>{symbol}</span> }
+    });
     view! {
         // the URL was validated to be http(s) by the server
         <a class=class href=r.url target="_blank" rel="noopener noreferrer" title=tooltip>
             <span class="ref-kind">{label(r.kind)}</span>
             {r.key}
             {state}
+            {ci}
         </a>
     }
     .into_any()
@@ -61,6 +75,9 @@ fn tooltip(r: &Ref) -> String {
             Some(a) => format!("{s} · {a}"),
             None => s.clone(),
         });
+    }
+    if let Some(ci) = r.ci {
+        lines.push(ci_label(ci).1.into());
     }
     if let Some(e) = &r.fetch_error {
         lines.push(format!("⚠ {e}"));

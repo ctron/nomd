@@ -69,6 +69,7 @@ pub fn item(base_url: &str, v: &Value) -> Option<Item> {
         assignee: str_at(v, &["fields", "assignee", "displayName"]).map(str::to_string),
         node_kind,
         key,
+        ci: None,
     })
 }
 
