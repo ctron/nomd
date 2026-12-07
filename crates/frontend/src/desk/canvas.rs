@@ -390,6 +390,37 @@ pub fn Canvas(
         });
     };
 
+    // a session dragged from the inbox or the session list onto an empty
+    // spot of the desk: a card for it there (cards that take it handle the
+    // drop themselves)
+    let session_drag_over = move |ev: &ev::DragEvent| -> bool {
+        let carries = ev.data_transfer().is_some_and(|d| d.types().includes(&SESSION_DRAG.into(), 0));
+        let on_card = ev
+            .target()
+            .and_then(|t| t.dyn_into::<Element>().ok())
+            .is_some_and(|el| closest(&el, "[data-node]").is_some());
+        carries && !on_card && !ev.default_prevented()
+    };
+    let on_dragover = move |ev: ev::DragEvent| {
+        if session_drag_over(&ev) {
+            ev.prevent_default();
+            if let Some(d) = ev.data_transfer() {
+                d.set_drop_effect("link");
+            }
+        }
+    };
+    let on_drop = move |ev: ev::DragEvent| {
+        if !session_drag_over(&ev) {
+            return;
+        }
+        let Some(sid) = ev.data_transfer().and_then(|d| d.get_data(SESSION_DRAG).ok()).and_then(|v| v.parse::<i64>().ok()) else { return };
+        ev.prevent_default();
+        let Some(title) = state.sessions.with_untracked(|m| m.get(&sid).map(|s| s.display_title())) else { return };
+        let (x, y) = to_world(ev.client_x(), ev.client_y());
+        let (x, y) = (x - nomd_common::api::DEFAULT_NODE_W / 2.0, y - nomd_common::api::DEFAULT_NODE_H / 2.0);
+        super::session::place_at(state, sid, title, x, y);
+    };
+
     let transform = move || {
         let v = viewport.get();
         format!("translate({}px, {}px) scale({})", v.px, v.py, v.zoom)
@@ -414,6 +445,8 @@ pub fn Canvas(
             on:pointercancel=on_pointerup
             on:dblclick=on_dblclick
             on:wheel=on_wheel
+            on:dragover=on_dragover
+            on:drop=on_drop
         >
             <div class="layer" style:transform=transform>
                 <svg class="edges">
@@ -594,7 +627,8 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
     }
 }
 
-/// Drag data of a session dragged from the inbox onto a card.
+/// Drag data of a session dragged from the inbox or the session list onto
+/// the desk or a card.
 pub const SESSION_DRAG: &str = "application/x-nomd-session";
 
 /// Where the dragged card would go when dropped at the world point: a portal

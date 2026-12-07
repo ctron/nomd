@@ -55,14 +55,20 @@ pub fn resume_hint(s: &Session) -> String {
 fn place(state: DeskState, viewport: RwSignal<Viewport>, session: &Session) {
     let v = viewport.get_untracked();
     let index = state.nodes.with_untracked(|m| m.len());
-    let x = ((320.0 - v.px) / v.zoom + (index % 4) as f64 * 30.0).round();
-    let y = ((140.0 - v.py) / v.zoom + (index % 4) as f64 * 30.0).round();
+    let x = (320.0 - v.px) / v.zoom + (index % 4) as f64 * 30.0;
+    let y = (140.0 - v.py) / v.zoom + (index % 4) as f64 * 30.0;
+    place_at(state, session.id, session.display_title(), x, y);
+}
+
+/// Put a session on the desk with the card's top left corner at the world
+/// position, and select it.
+pub(super) fn place_at(state: DeskState, session_id: i64, title: String, x: f64, y: f64) {
     let new = NewNode {
         kind: NodeKind::Session,
-        session_id: Some(session.id),
-        title: session.display_title(),
-        x,
-        y,
+        session_id: Some(session_id),
+        title,
+        x: x.round(),
+        y: y.round(),
         ..Default::default()
     };
     spawn_local(async move {
@@ -75,6 +81,14 @@ fn place(state: DeskState, viewport: RwSignal<Viewport>, session: &Session) {
             Err(e) => state.show_error(e.to_string()),
         }
     });
+}
+
+/// Start dragging a session (onto the desk, or onto a card that takes it).
+fn drag_session(ev: leptos::ev::DragEvent, id: i64) {
+    if let Some(d) = ev.data_transfer() {
+        let _ = d.set_data(super::canvas::SESSION_DRAG, &id.to_string());
+        d.set_effect_allowed("link");
+    }
 }
 
 #[component]
@@ -106,13 +120,8 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>, open: RwSignal<bool
                                 view! {
                                     <li
                                         draggable="true"
-                                        title="Drag onto a card to make it this session's card"
-                                        on:dragstart=move |ev: leptos::ev::DragEvent| {
-                                            if let Some(d) = ev.data_transfer() {
-                                                let _ = d.set_data(super::canvas::SESSION_DRAG, &id.to_string());
-                                                d.set_effect_allowed("link");
-                                            }
-                                        }
+                                        title=DRAG_HINT
+                                        on:dragstart=move |ev| drag_session(ev, id)
                                     >
                                         <div class="inbox-head">
                                             <span class="pill agent">{s.agent.clone()}</span>
@@ -153,6 +162,8 @@ pub fn Inbox(state: DeskState, viewport: RwSignal<Viewport>, open: RwSignal<bool
         </aside>
     }
 }
+
+const DRAG_HINT: &str = "Drag onto the desk to place it, or onto a card to make it this session's card";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Placement {
@@ -299,7 +310,12 @@ pub fn SessionBrowser(state: DeskState, viewport: RwSignal<Viewport>) -> impl In
                         let archived = s.state == SessionState::Archived;
                         let s2 = s.clone();
                         view! {
-                            <li class:unseen=!seen>
+                            <li
+                                class:unseen=!seen
+                                draggable=move || if here.with(|h| h.contains_key(&id)) { "false" } else { "true" }
+                                title=move || (!here.with(|h| h.contains_key(&id))).then_some(DRAG_HINT)
+                                on:dragstart=move |ev| drag_session(ev, id)
+                            >
                                 <div class="inbox-head">
                                     <span class="pill agent">{s.agent.clone()}</span>
                                     <span class=state_class(s.state)>{s.state.label()}</span>
