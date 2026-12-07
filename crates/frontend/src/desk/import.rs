@@ -101,8 +101,8 @@ pub fn ImportPanel(state: DeskState, viewport: RwSignal<Viewport>, open: RwSigna
                             <textarea
                                 rows="2"
                                 placeholder=move || match current().map(|i| i.kind) {
-                                    Some(nomd_common::api::IntegrationKind::Jira) => "JQL, e.g. project = ABC AND statusCategory != Done",
-                                    _ => "GitHub search, e.g. repo:owner/repo is:open is:issue",
+                                    Some(nomd_common::api::IntegrationKind::Jira) => "JQL (e.g. project = ABC AND statusCategory != Done), an issue key or link",
+                                    _ => "GitHub search (e.g. repo:owner/repo is:open is:issue), owner/repo#12 or a link",
                                 }
                                 prop:value=query
                                 on:input=move |ev| query.set(event_target_value(&ev))

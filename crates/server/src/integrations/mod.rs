@@ -195,10 +195,41 @@ impl Conn<'_> {
         }
     }
 
+    /// A search, or the one issue/PR a query that is just its key or link names.
     pub async fn search(&self, query: &str) -> Result<Vec<Item>, FetchError> {
+        if let Some(item) = self.single(query).await {
+            return item.map(|i| vec![i]);
+        }
         match self.kind {
             IntegrationKind::Github => github::search(self, query).await,
             IntegrationKind::Jira => jira::search(self, query).await,
+        }
+    }
+
+    /// `PROJ-123`, `owner/repo#12` or an issue/PR link: that one item.
+    async fn single(&self, query: &str) -> Option<Result<Item, FetchError>> {
+        let q = query.trim();
+        if q.contains(char::is_whitespace) {
+            return None;
+        }
+        match self.kind {
+            IntegrationKind::Jira => {
+                let upper = q.to_ascii_uppercase();
+                let key = if nomd_common::refs::is_jira_key(&upper) {
+                    upper
+                } else {
+                    nomd_common::refs::parse(q).ok().filter(|r| r.kind == RefKind::Jira)?.key
+                };
+                Some(jira::fetch(self, &key).await)
+            }
+            IntegrationKind::Github => {
+                let url = match nomd_common::refs::parse(q) {
+                    Ok(r) if matches!(r.kind, RefKind::GithubIssue | RefKind::GithubPr) => r.url,
+                    _ => q.to_string(),
+                };
+                let (owner, repo, number) = github::parse_url(&url)?;
+                Some(github::fetch(self, &owner, &repo, number).await)
+            }
         }
     }
 
