@@ -338,6 +338,8 @@ button.copy.copy-failed { background: var(--error); color: white; }
   padding-bottom: .6em; mask-image: linear-gradient(to bottom, black calc(100% - .6em), transparent);
 }
 table.list .recap.clamp { max-width: 40rem; margin-top: .25rem; color: var(--muted); }
+table.list .branch { display: inline-block; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+table.list .stacked { display: flex; flex-direction: column; align-items: stretch; gap: .2rem; }
 .recap-head { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: .2rem; }
 .last-prompt {
   /* the server keeps at most 2000 characters; the browser shows 3 lines of them */

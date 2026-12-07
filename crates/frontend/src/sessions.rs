@@ -62,10 +62,9 @@ pub fn SessionList() -> impl IntoView {
                             <table class="list">
                                 <tr>
                                     <th>"Session"</th><th>"State"</th><th>"Machine"</th><th>"Branch"</th>
-                                    <th>"Todos"</th><th>"Active"</th><th>"Resume"</th><th></th>
+                                    <th>"Active"</th><th>"Resume"</th><th></th>
                                 </tr>
                                 {list.into_iter().map(|s| {
-                                    let (done, total) = s.todo_progress();
                                     let hint = resume_hint(&s);
                                     let hint2 = hint.clone();
                                     let id = s.id;
@@ -84,21 +83,21 @@ pub fn SessionList() -> impl IntoView {
                                             </td>
                                             <td><span class=state_class(s.state)>{s.state.label()}</span></td>
                                             <td>{s.machine.clone()}</td>
-                                            <td class="mono small">{s.git_branch.clone()}</td>
-                                            <td>{(total > 0).then(|| format!("{done}/{total}"))}</td>
+                                            // long branch names are cut; the full name is in the tooltip
+                                            <td class="mono small"><span class="branch" title=s.git_branch.clone()>{s.git_branch.clone()}</span></td>
                                             <td class="muted">{move || ago(at, now.get())}</td>
                                             <td>
                                                 <code class="small">{hint}</code>
                                                 <CopyButton text=hint2 />
                                             </td>
-                                            <td class="nowrap">
+                                            <td><div class="stacked">
                                                 {if archived {
                                                     view! { <button class="link small" on:click=move |_| set_state(id, SessionState::Ended)>"Unarchive"</button> }.into_any()
                                                 } else {
                                                     view! { <button class="link small" on:click=move |_| set_state(id, SessionState::Archived)>"Archive"</button> }.into_any()
                                                 }}
                                                 <button class="link small" on:click=move |_| delete(id)>"Delete"</button>
-                                            </td>
+                                            </div></td>
                                         </tr>
                                     }
                                 }).collect_view()}
