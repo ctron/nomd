@@ -525,16 +525,6 @@ fn card_preview_follows_the_session_state() {
 pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
     let now = now_signal();
     let session = move || state.sessions.with(|m| m.get(&session_id).cloned());
-    let set_state = move |st: SessionState| {
-        spawn_local(async move {
-            let upd = UpdateSession { state: Some(st), ..Default::default() };
-            match api::update_session(session_id, upd).await {
-                Ok(s) => state.upsert_session(s),
-                Err(e) => state.show_error(e.to_string()),
-            }
-        });
-    };
-
     // Preserve the prompt's expansion state across session reports.
     let prompt_open = RwSignal::new(false);
     let top = move || {
@@ -597,7 +587,6 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
     // the halves does not, so typing is not interrupted
     let bottom = move || {
         session().map(|s| {
-            let archived = s.state == SessionState::Archived;
             view! {
                     {(!s.todos.is_empty()).then(|| view! {
                         <ul class="todos">
@@ -606,13 +595,6 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                             }).collect_view()}
                         </ul>
                     })}
-                    <div class="row">
-                        {if archived {
-                            view! { <button type="button" class="link small" on:click=move |_| set_state(SessionState::Ended)>"Unarchive"</button> }.into_any()
-                        } else {
-                            view! { <button type="button" class="link small" on:click=move |_| set_state(SessionState::Archived)>"Archive session"</button> }.into_any()
-                        }}
-                    </div>
             }
         })
     };
