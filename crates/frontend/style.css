@@ -6,6 +6,7 @@
   --card: #ffffff;
   --border: #dcdad5;
   --error: #c0392b;
+  --prompt: #0f7b8a;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--fg);
   background: var(--bg);
@@ -19,6 +20,7 @@
     --card: #26262a;
     --border: #3a3a40;
     --error: #ff6b5b;
+    --prompt: #4cc3d1;
   }
 }
 * { box-sizing: border-box; }
@@ -325,6 +327,8 @@ button.copy.copy-failed { background: var(--error); color: white; }
 .session-details { display: flex; flex-direction: column; gap: .5rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
 .session-details dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin: 0; font-size: .85rem; }
 .session-details dt { color: var(--muted); }
+/* where the session runs, set apart from what the agent said */
+.session-details dl.session-info { border-top: 1px solid var(--border); padding-top: .6rem; margin-top: .3rem; }
 .session-details dd { margin: 0; overflow-wrap: anywhere; }
 .recap {
   font-size: .85rem; line-height: 1.35; white-space: pre-wrap;
@@ -333,6 +337,8 @@ button.copy.copy-failed { background: var(--error); color: white; }
 }
 /* the last message stands in for a recap: same place, quieter look */
 .recap.message { border-left-color: var(--muted); background: color-mix(in srgb, var(--muted) 7%, var(--card)); }
+/* the user's own words */
+.recap.prompt { border-left-color: var(--prompt); background: color-mix(in srgb, var(--prompt) 7%, var(--card)); }
 /* in the side panel long texts scroll; drag the corner for more room */
 .session-details .recap { overflow: auto; resize: vertical; min-height: 3em; height: 14em; height: calc-size(auto, min(size, 14em)); }
 .recap.clamp { font-size: .78rem; white-space: normal; padding-block: 0; border-radius: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex-shrink: 0; }
@@ -347,12 +353,6 @@ table.list .recap.clamp { max-width: 40rem; margin-top: .25rem; color: var(--mut
 table.list .branch { display: inline-block; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 table.list .stacked { display: flex; flex-direction: column; align-items: stretch; gap: .2rem; }
 .recap-head { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: .2rem; }
-.last-prompt {
-  /* the server keeps at most 2000 characters; the browser shows 3 lines of them */
-  white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer;
-  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
-}
-.last-prompt.open { display: block; -webkit-line-clamp: none; line-clamp: none; max-height: 16em; overflow: auto; cursor: default; }
 .summary-box { display: flex; flex-direction: column; gap: .3rem; }
 .summary-head { align-items: center; }
 /* long notes scroll; drag the bottom-right corner to make the box taller */

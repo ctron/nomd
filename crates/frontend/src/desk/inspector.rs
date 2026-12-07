@@ -127,10 +127,11 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                 save();
             }>
                 <label>
-                    "Title"
                     <input
                         type="text"
                         class="title"
+                        aria-label="Title"
+                        placeholder="Title"
                         node_ref=title_ref
                         prop:value=title
                         on:input=move |ev| {

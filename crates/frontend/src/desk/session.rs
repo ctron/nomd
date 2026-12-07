@@ -398,12 +398,20 @@ fn message_after_handoff(s: &Session) -> Option<LastState<'_>> {
     }
 }
 
-/// What the agent said last in the session details (the recap has its own place at the top).
-fn latest_text(s: &Session) -> Option<LastState<'_>> {
-    match s.state {
-        SessionState::Waiting => waiting_text(s).map(|text| LastState { label: "Needs input", text, at: None }),
-        _ => s.last_message.as_deref().map(|text| LastState { label: "Last message", text, at: s.last_message_at }),
-    }
+/// What the agent said last in the session details (the recap has its own
+/// place at the top): the pending question, if any, then the last message.
+fn latest_texts(s: &Session) -> Vec<LastState<'_>> {
+    let question = (s.state == SessionState::Waiting)
+        .then(|| waiting_text(s))
+        .flatten()
+        .map(|text| LastState { label: "Needs input", text, at: None });
+    let message = s
+        .last_message
+        .as_deref()
+        // the question is often the last message itself
+        .filter(|m| question.as_ref().is_none_or(|q| q.text != *m))
+        .map(|text| LastState { label: "Last message", text, at: s.last_message_at });
+    question.into_iter().chain(message).collect()
 }
 
 fn session_preview(s: &Session) -> [Option<(&'static str, &str)>; 3] {
@@ -544,68 +552,73 @@ fn card_preview_follows_the_session_state() {
     assert_eq!(session_preview(&s), [Some(("Last message", "Review is complete")), None, None]);
 }
 
+#[cfg(test)]
+#[test]
+fn details_show_the_last_message_while_waiting() {
+    let mut s: Session = serde_json::from_value(serde_json::json!({
+        "id": 1, "machine_id": 1, "machine": "localhost", "agent": "claude", "external_id": "test",
+        "state": "waiting", "started_at": "2026-01-01T00:00:00Z", "last_activity_at": "2026-01-01T00:00:02Z",
+        "todos": [], "version": 1, "activity": "Allow the command?",
+        "last_message": "Running the tests now", "last_message_at": "2026-01-01T00:00:01Z"
+    })).unwrap();
+    let texts = |s: &Session| latest_texts(s).iter().map(|l| (l.label, l.text.to_string())).collect::<Vec<_>>();
+    assert_eq!(texts(&s), [
+        ("Needs input", "Allow the command?".to_string()),
+        ("Last message", "Running the tests now".to_string()),
+    ]);
+
+    // a question that is the last message shows once
+    s.activity = Some("Running the tests now".into());
+    assert_eq!(texts(&s), [("Needs input", "Running the tests now".to_string())]);
+
+    s.state = SessionState::Active;
+    assert_eq!(texts(&s), [("Last message", "Running the tests now".to_string())]);
+}
+
 /// Session details in the inspector.
 #[component]
 pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
     let now = now_signal();
     let session = move || state.sessions.with(|m| m.get(&session_id).cloned());
-    // Preserve the prompt's expansion state across session reports.
-    let prompt_open = RwSignal::new(false);
-    // the last known state comes first, in every state of the session; then
-    // state, age and prompt, then the handoff note: always in the same place
+    // agent, state and age first, then the last known state (in every state of
+    // the session), the prompt and what the agent said last; the handoff note
+    // follows, always in the same place
     let head = move || {
         session().map(|s| {
             let at = s.last_activity_at;
-            let recap_at = s.recap_at;
+            let age = |t| Some(Signal::derive(move || ago(t, now.get())));
+            let latest: Vec<_> = latest_texts(&s)
+                .into_iter()
+                .map(|l| (l.label, l.text.to_string(), l.at.and_then(age)))
+                .collect();
+            let action = (s.state == SessionState::Active).then(|| current_action(&s).map(str::to_string)).flatten();
             view! {
-                    {s.recap.clone().map(|text| view! {
-                        <div class="recap">
-                            <div class="recap-head">
-                                "Last known state"
-                                {recap_at.map(|t| view! { <span>{move || format!(" · {}", ago(t, now.get()))}</span> })}
-                            </div>
-                            {text}
-                        </div>
-                    })}
                     <div class="row wrap">
                         <span class="pill agent">{s.agent.clone()}</span>
                         <span class=state_class(s.state)>{s.state.label()}</span>
                         <span class="muted small">{move || format!("active {}", ago(at, now.get()))}</span>
                     </div>
-                    {s.last_prompt.map(|p| view! {
-                        <div
-                            class="small last-prompt"
-                            class:open=move || prompt_open.get()
-                            title=move || if prompt_open.get() { "Click to collapse" } else { "Click to show all" }
-                            on:click=move |_| prompt_open.update(|o| *o = !*o)
-                        >
-                            <span class="muted">"Last prompt: "</span>{p}
-                        </div>
+                    {s.recap.clone().map(|text| view! {
+                        <SessionText kind=TextKind::Recap label="Last known state" text age=s.recap_at.and_then(age) />
                     })}
+                    {s.last_prompt.clone().map(|text| view! {
+                        <SessionText kind=TextKind::Prompt label="Last prompt" text age=None />
+                    })}
+                    {latest.into_iter().map(|(label, text, age)| view! {
+                        <SessionText kind=TextKind::Message label text age />
+                    }).collect_view()}
+                    {action.map(|text| view! { <p class="small"><span class="muted">"Current action: "</span>{text}</p> })}
             }
         })
     };
-    let top = move || {
+    // where the session runs and how to resume it
+    let info = move || {
         session().map(|s| {
             let hint = resume_hint(&s);
             let hint2 = hint.clone();
             let cmd = s.resume_cmd.clone();
-            let latest = latest_text(&s).map(|l| (l.label, l.text.to_string(), l.at));
-            let action = (s.state == SessionState::Active).then(|| current_action(&s).map(str::to_string)).flatten();
             view! {
-                    {latest.map(|(label, text, rat)| {
-                        view! {
-                            <div class="recap" class:message=label != "Last known state">
-                                <div class="recap-head">
-                                    {label}
-                                    {rat.map(|t| view! { <span>{move || format!(" · {}", ago(t, now.get()))}</span> })}
-                                </div>
-                                {text}
-                            </div>
-                        }
-                    })}
-                    {action.map(|text| view! { <p class="small"><span class="muted">"Current action: "</span>{text}</p> })}
-                    <dl>
+                    <dl class="session-info">
                         <dt>"Machine"</dt>
                         <dd>{s.machine.clone()}</dd>
                         {s.cwd.clone().map(|c| view! { <dt>"Directory"</dt><dd class="mono">{c}</dd> })}
@@ -620,8 +633,8 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             }
         })
     };
-    // the bottom half re-renders with every report; the summary editor between
-    // the halves does not, so typing is not interrupted
+    // these parts re-render with every report; the handoff note editor between
+    // them does not, so typing is not interrupted
     let bottom = move || {
         session().map(|s| {
             view! {
@@ -641,10 +654,36 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             <section class="session-details">
                 {head}
                 <SessionSummary state session_id />
-                {top}
+                {info}
                 {bottom}
             </section>
         </Show>
+    }
+}
+
+/// What a [`SessionText`] shows; each has its own color.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextKind {
+    /// The agent's recap ("last known state")
+    Recap,
+    /// The user's prompt
+    Prompt,
+    /// What the agent said or asks
+    Message,
+}
+
+/// A labeled text of the session in the details, with its age if known;
+/// long texts scroll, the corner resizes the box.
+#[component]
+fn SessionText(kind: TextKind, label: &'static str, text: String, age: Option<Signal<String>>) -> impl IntoView {
+    view! {
+        <div class="recap" class:prompt=kind == TextKind::Prompt class:message=kind == TextKind::Message>
+            <div class="recap-head">
+                {label}
+                {age.map(|a| view! { <span>{move || format!(" · {}", a.get())}</span> })}
+            </div>
+            {text}
+        </div>
     }
 }
 
