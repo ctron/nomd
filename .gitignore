@@ -8,3 +8,4 @@
 .codegraph/
 /deploy/ansible/inventory*
 !/deploy/ansible/inventory.example.yml
+/deploy/ansible/backups/

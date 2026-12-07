@@ -39,6 +39,10 @@ enum Command {
     /// Manage users (server side, works directly on the database)
     #[command(subcommand)]
     User(cmd::user::UserCmd),
+    /// Back up the server, or restore a backup (server side, works directly
+    /// on the data directory)
+    #[command(subcommand)]
+    Backup(cmd::backup::BackupCmd),
     /// Register this machine with a nomd server and store its token
     Login {
         /// Server URL, e.g. https://nomd.example.com
@@ -111,6 +115,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Repair { yes } => cmd::repair::run(cli.config, true, yes).await,
         Command::Config(c) => c.run(cli.config),
         Command::User(c) => c.run(cli.config).await,
+        Command::Backup(c) => c.run(cli.config).await,
         Command::Login { server, machine, username } => {
             cmd::login::run(cli.config, server, machine, username).await
         }

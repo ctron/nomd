@@ -30,6 +30,10 @@ pub struct SetupArgs {
     /// Name of the initial user, or of the user to log this machine in as
     #[arg(long)]
     username: Option<String>,
+    /// Set up a new server with the data of a backup (`nomd backup
+    /// create`) instead of creating an initial user
+    #[arg(long, value_name = "FILE", conflicts_with = "connect")]
+    restore: Option<PathBuf>,
     /// Don't install the background service
     #[arg(long)]
     no_service: bool,
@@ -138,7 +142,15 @@ pub async fn run(config: Option<PathBuf>, args: SetupArgs) -> anyhow::Result<()>
     let connect = match &args.connect {
         Some(url) => Some(url.clone()),
         // server options or an existing server: set up the server
-        None if server_found || installed.is_some() || args.local || args.network || args.port.is_some() => None,
+        None if server_found
+            || installed.is_some()
+            || args.local
+            || args.network
+            || args.port.is_some()
+            || args.restore.is_some() =>
+        {
+            None
+        }
         None if client_found && client_config.token.is_some() => {
             // a machine connected to a server elsewhere: keep it that way unless asked
             let i = prompt.choose(
@@ -198,6 +210,18 @@ async fn run_server(
         Err(e) => return Err(e).with_context(|| format!("reading {}", server_path.display())),
     };
     let (current, _) = super::read_server_config(server_path)?;
+    if let Some(file) = &args.restore {
+        // check the backup and the target before changing anything
+        nomd_server::backup::inspect(file)?;
+        if let Some(db) = nomd_server::db::sqlite_file(&current.database_url()).filter(|f| f.exists()) {
+            anyhow::bail!(
+                "this server has data already ({}); `setup --restore` only sets up a new server. To replace \
+                 its data, stop it and run `nomd backup restore --force {}`",
+                db.display(),
+                client::sh_quote(&file.display().to_string())
+            );
+        }
+    }
     let (cur_reach, cur_port) = parse_bind(&current.server.bind);
     let hostname = client::hostname();
     let asked = args.local || args.network || args.port.is_some();
@@ -272,6 +296,14 @@ async fn run_server(
     }
     let (config, _) = super::read_server_config(server_path)?;
     println!("Data directory: {}", config.server.data_dir.display());
+
+    // ---- data from a backup
+    if let Some(file) = &args.restore {
+        section("Restoring the backup");
+        let manifest = super::backup::restore(&config, file, false).await?;
+        super::backup::describe(&manifest);
+        println!("Restored into {}.", config.server.data_dir.display());
+    }
 
     // ---- initial user
     let db = super::open_db(&config).await?;

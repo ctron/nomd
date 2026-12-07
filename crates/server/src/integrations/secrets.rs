@@ -7,7 +7,7 @@ use anyhow::{Context, bail};
 use std::io::Write;
 use std::path::Path;
 
-const FILE: &str = "secrets.key";
+pub const FILE: &str = "secrets.key";
 const NONCE: usize = 12;
 
 #[derive(Clone)]

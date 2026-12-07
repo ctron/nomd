@@ -85,9 +85,16 @@
     path: "{{ nomd_data_dir }}/nomd.db"
   register: nomd_db
 
+- name: Restore the backup
+  when:
+    - not nomd_db.stat.exists
+    - nomd_restore_backup | length > 0
+  ansible.builtin.include_tasks: restore.yml
+
 - name: Create the initial user
   when:
     - not nomd_db.stat.exists
+    - nomd_restore_backup | length == 0
     - nomd_admin_password | length > 0
   become_user: "{{ nomd_system_user }}"
   ansible.builtin.command:
@@ -144,9 +151,19 @@
 - name: Warn when no user was created
   when:
     - not nomd_db.stat.exists
+    - nomd_restore_backup | length == 0
     - nomd_admin_password | length == 0
   ansible.builtin.debug:
     msg: >-
       No user was created (nomd_admin_password is not set). Create one on the host:
       sudo -u {{ nomd_system_user }} {{ nomd_binary }} user create --config
       {{ nomd_config_dir }}/server.toml <name>
+
+- name: Note that the backup was not restored
+  when:
+    - nomd_db.stat.exists
+    - nomd_restore_backup | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      {{ nomd_data_dir }}/nomd.db exists, so nomd_restore_backup was not restored. To replace the
+      server's data, stop nomd and run nomd backup restore --force on the host.

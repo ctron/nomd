@@ -1,0 +1,9 @@
+# Back up the nomd server to backups/ on this machine. See README.md.
+- name: Back up nomd
+  hosts: nomd
+  become: true
+  tasks:
+    - name: Back up the server
+      ansible.builtin.include_role:
+        name: nomd
+        tasks_from: backup

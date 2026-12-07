@@ -1,0 +1,47 @@
+# Restore nomd_restore_backup into the data directory, before nomd first
+# starts. Runs only when there is no database yet.
+- name: Create a directory for the backup on the host
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: .nomd-restore
+  register: nomd_restore_tmp
+
+- name: Restore the backup
+  block:
+    # the nomd user reads it; nobody else may (it holds the secrets key)
+    - name: Let the nomd user read the directory
+      ansible.builtin.file:
+        path: "{{ nomd_restore_tmp.path }}"
+        owner: "{{ nomd_system_user }}"
+        group: "{{ nomd_system_group }}"
+        mode: "0700"
+
+    - name: Copy the backup to the host
+      ansible.builtin.copy:
+        src: "{{ nomd_restore_backup }}"
+        dest: "{{ nomd_restore_tmp.path }}/backup.tar.gz"
+        owner: "{{ nomd_system_user }}"
+        group: "{{ nomd_system_group }}"
+        mode: "0600"
+
+    - name: Restore the backup into the data directory
+      become_user: "{{ nomd_system_user }}"
+      ansible.builtin.command:
+        argv:
+          - "{{ nomd_binary }}"
+          - backup
+          - restore
+          - --config
+          - "{{ nomd_config_dir }}/server.toml"
+          - "{{ nomd_restore_tmp.path }}/backup.tar.gz"
+      register: nomd_restore_out
+      changed_when: true
+
+    - name: Show what was restored
+      ansible.builtin.debug:
+        msg: "{{ nomd_restore_out.stdout_lines }}"
+  always:
+    - name: Remove the backup from the host
+      ansible.builtin.file:
+        path: "{{ nomd_restore_tmp.path }}"
+        state: absent

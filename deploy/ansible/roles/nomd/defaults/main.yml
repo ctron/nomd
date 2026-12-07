@@ -65,3 +65,15 @@ nomd_local_url: >-
 # password in ansible-vault.
 nomd_admin_user: admin
 nomd_admin_password: ""
+
+# ---------------------------------------------------------------- backups
+
+# A backup (from `nomd backup create` or backup.yml), as a path on the control
+# node, to set up the server with: restored only when the server has no
+# database yet, instead of creating the initial user. Needs a nomd release
+# with `nomd backup`, and one at least as new as the backup's.
+nomd_restore_backup: ""
+
+# backup.yml: where to store backups on the control node. They hold the key
+# that decrypts the stored GitHub and JIRA tokens: keep them safe.
+nomd_backup_dir: "{{ playbook_dir }}/backups"

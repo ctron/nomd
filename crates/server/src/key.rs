@@ -4,7 +4,7 @@ use actix_web::cookie::Key;
 use std::io::Write;
 use std::path::Path;
 
-const FILE: &str = "session.key";
+pub const FILE: &str = "session.key";
 
 pub fn load_or_create(data_dir: &Path) -> anyhow::Result<Key> {
     let path = data_dir.join(FILE);

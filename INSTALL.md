@@ -75,7 +75,8 @@ At the end it prints the URL to open, usually http://localhost:8080.
 
 For a scripted or repeated run, these options skip questions: `--local` or `--network`,
 `--port <port>`, `--username <name>`, `--no-service`, `--no-agents`, and `--yes` to accept the
-defaults for everything else. Passwords are never taken from options or the environment: they
+defaults for everything else. `--restore <file>` sets up the server with the data of a
+[backup](#backup) instead of creating an initial user. Passwords are never taken from options or the environment: they
 are asked for, or, when stdin is not a terminal, read as one line from it:
 
 ```sh
@@ -283,17 +284,36 @@ The database is migrated automatically when the new version starts.
 
 ## Backup
 
-Back up the whole data directory, not just the database: it also holds `session.key` (browser
-logins) and `secrets.key`, which encrypts the GitHub and JIRA tokens stored in the database.
-Without `secrets.key` those tokens cannot be read and have to be entered again.
+```sh
+nomd backup create                    # writes nomd-backup-<date>-<time>.tar.gz
+nomd backup create -o nomd.tar.gz
+```
 
-For a consistent copy, stop the service first:
+writes the server's data to one file: a consistent copy of the database (the server can keep
+running) with `session.key` (browser logins) and `secrets.key`, which decrypts the GitHub and
+JIRA tokens stored in the database. Keep the file safe. `nomd backup show <file>` tells which
+version made it, and when.
+
+To move to a new computer, or set up a new server with the data, start from the backup:
+
+```sh
+nomd setup --restore nomd-backup-20261207-120000.tar.gz
+```
+
+This works like a fresh `setup`, but restores the backup instead of creating the initial user;
+log in with the users from the backup. For a server deployed with Ansible, see
+[its README](deploy/ansible/README.md#backup-and-moving-a-server).
+
+To replace the data of an existing installation with a backup:
 
 ```sh
 nomd service stop
-tar czf nomd-backup.tar.gz -C ~/.local/share nomd     # macOS: -C ~/Library/'Application Support' nomd
+nomd backup restore --force nomd-backup-20261207-120000.tar.gz
 nomd service start
 ```
+
+A backup can be restored by the version of nomd that made it or any newer one; the database is
+migrated when it is restored. Restoring refuses while the server is running.
 
 ## Uninstall
 
