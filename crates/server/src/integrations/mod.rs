@@ -226,7 +226,8 @@ pub fn default_query(kind: IntegrationKind, anonymous: bool) -> Option<&'static 
         // nobody to ask for: the user names a repository
         (IntegrationKind::Github, true) => None,
         (IntegrationKind::Jira, false) => Some("assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"),
-        (IntegrationKind::Jira, true) => Some("statusCategory != Done ORDER BY updated DESC"),
+        // JIRA Cloud refuses unbounded queries; the time limit bounds it
+        (IntegrationKind::Jira, true) => Some("statusCategory != Done AND updated >= -30d ORDER BY updated DESC"),
     }
 }
 
