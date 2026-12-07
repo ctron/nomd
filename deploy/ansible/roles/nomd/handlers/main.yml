@@ -1,0 +1,10 @@
+- name: Restart nomd
+  ansible.builtin.systemd_service:
+    name: nomd
+    state: restarted
+    daemon_reload: true
+
+- name: Reload caddy
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: reloaded

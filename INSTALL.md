@@ -7,6 +7,7 @@ that coding agents call, and their MCP server. This guide covers Linux and macOS
 - [Personal install](#personal-install)
 - [The background service](#the-background-service)
 - [Exposing nomd on the network](#exposing-nomd-on-the-network)
+- [A public server with Ansible](#a-public-server-with-ansible)
 - [Connecting another machine](#connecting-another-machine)
 - [Changing settings later](#changing-settings-later)
 - [Doctor and repair](#doctor-and-repair)
@@ -196,6 +197,13 @@ public_url = "https://nomd.example.com"
 [auth]
 cookie_secure = true
 ```
+
+## A public server with Ansible
+
+To run nomd on a server of its own, for example reachable from the internet, the Ansible
+playbook in [deploy/ansible](deploy/ansible) installs a release binary as a system service and,
+with a domain name, Caddy in front of it with a Let's Encrypt certificate. See its
+[README](deploy/ansible/README.md).
 
 ## Connecting another machine
 

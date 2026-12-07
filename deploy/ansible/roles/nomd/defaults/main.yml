@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------- public access
+
+# Domain name of the server, e.g. "nomd.example.com". When set, Caddy is
+# installed in front of nomd and serves it over HTTPS with a certificate from
+# Let's Encrypt (the domain's DNS must point at the host, and ports 80 and
+# 443 must be reachable from the internet). When empty, nomd is served over
+# plain HTTP on nomd_bind, without a proxy.
+nomd_domain: ""
+# Contact address for Let's Encrypt (expiry and problem notices). Optional.
+nomd_acme_email: ""
+# Use the Let's Encrypt staging CA (untrusted certificates, generous rate
+# limits): for trying out a deployment.
+nomd_acme_staging: false
+# The role owns /etc/caddy/Caddyfile. To keep a Caddyfile of your own, set this
+# to false and add the site yourself (see templates/Caddyfile.j2).
+nomd_caddy_manage_caddyfile: true
+
+# Open the ports in firewalld or ufw, if one of them is active: 80 and 443
+# with a domain, else the port of nomd_bind.
+nomd_open_firewall: true
+
+# ---------------------------------------------------------------- binary
+
+# GitHub release to install: a tag like "v0.1.0-alpha.2", or "latest" for the
+# newest release (pre-releases included). Pin a tag for reproducible
+# deployments. The binary is checked against the release's SHA256SUMS.
+nomd_version: latest
+nomd_release_url: https://github.com/ctron/nomd/releases
+
+nomd_binary: /usr/local/bin/nomd
+nomd_system_user: nomd
+nomd_system_group: nomd
+nomd_config_dir: /etc/nomd
+nomd_data_dir: /var/lib/nomd
+
+# Sandboxing options of the systemd unit. Turn off where systemd cannot set up
+# namespaces, e.g. in unprivileged containers.
+nomd_systemd_hardening: true
+
+# ---------------------------------------------------------------- server.toml
+
+# Behind Caddy, nomd listens on localhost only. Without a domain, use e.g.
+# "0.0.0.0:8080" to reach it from other machines.
+nomd_bind: 127.0.0.1:8080
+nomd_public_url: >-
+  {{ 'https://' ~ nomd_domain if nomd_domain else 'http://' ~ ansible_fqdn ~ ':' ~ nomd_port }}
+nomd_cookie_secure: "{{ nomd_public_url is match('https://') }}"
+nomd_session_ttl: 30days
+nomd_log_level: info
+nomd_integrations_refresh: 15m
+nomd_integrations_timeout: 15s
+# Extra TOML appended to server.toml, for settings not covered above.
+nomd_extra_config: ""
+
+# Port and host-local URL of the server, derived from nomd_bind
+nomd_port: "{{ nomd_bind | regex_replace('^.*:', '') }}"
+nomd_bind_host: "{{ nomd_bind | regex_replace(':[0-9]+$', '') }}"
+nomd_local_url: >-
+  http://{{ {'0.0.0.0': '127.0.0.1', '[::]': '[::1]'}.get(nomd_bind_host, nomd_bind_host) }}:{{ nomd_port }}
+
+# ---------------------------------------------------------------- initial user
+
+# Created only when the database does not exist yet. Without a password no
+# user is created: run `nomd user create` on the host instead. Keep the
+# password in ansible-vault.
+nomd_admin_user: admin
+nomd_admin_password: ""

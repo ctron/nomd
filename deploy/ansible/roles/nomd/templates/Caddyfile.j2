@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+{
+{% if nomd_acme_email %}
+	email {{ nomd_acme_email }}
+{% endif %}
+{% if nomd_acme_staging | bool %}
+	acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+{% endif %}
+}
+
+{{ nomd_domain }} {
+	encode zstd gzip
+	reverse_proxy {{ nomd_local_url | regex_replace('^http://', '') }}
+}

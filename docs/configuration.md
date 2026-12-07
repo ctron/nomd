@@ -19,3 +19,6 @@ Relative paths in a config file are relative to that file.
 nomd user create <name>
 nomd user passwd <name>
 ```
+
+Both ask for the password; when stdin is not a terminal they read it as one line from stdin
+instead (`printf '%s\n' "$pw" | nomd user create alice`).

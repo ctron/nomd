@@ -1,0 +1,11 @@
+galaxy_info:
+  role_name: nomd
+  description: Run the nomd server as a systemd system service
+  license: Apache-2.0
+  min_ansible_version: "2.15"
+  platforms:
+    - name: EL
+    - name: Fedora
+    - name: Debian
+    - name: Ubuntu
+dependencies: []

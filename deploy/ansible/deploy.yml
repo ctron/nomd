@@ -1,0 +1,6 @@
+# Deploy the nomd server as a system service. See README.md.
+- name: Deploy nomd
+  hosts: nomd
+  become: true
+  roles:
+    - nomd

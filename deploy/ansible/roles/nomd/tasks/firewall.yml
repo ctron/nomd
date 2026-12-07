@@ -1,0 +1,26 @@
+# Uses the firewall's command line tools, so no extra collections are needed.
+- name: Find the active firewall
+  ansible.builtin.command: systemctl is-active {{ item }}
+  loop: [firewalld, ufw]
+  register: nomd_fw
+  changed_when: false
+  failed_when: false
+
+- name: Open the ports in firewalld
+  when: nomd_fw.results[0].rc == 0
+  ansible.builtin.shell: |
+    changed=
+    for port in {{ nomd_fw_ports | join(' ') }}; do
+      firewall-cmd --permanent --query-port="$port" >/dev/null && continue
+      firewall-cmd --permanent --add-port="$port" && changed=1
+    done
+    if [ -n "$changed" ]; then firewall-cmd --reload && echo changed; fi
+  register: nomd_firewalld
+  changed_when: "'changed' in nomd_firewalld.stdout"
+
+- name: Open the ports in ufw
+  when: nomd_fw.results[0].rc != 0 and nomd_fw.results[1].rc == 0
+  ansible.builtin.command: ufw allow {{ item }}
+  loop: "{{ nomd_fw_ports }}"
+  register: nomd_ufw
+  changed_when: "'Skipping' not in nomd_ufw.stdout"

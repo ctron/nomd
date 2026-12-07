@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+
+[server]
+bind = "{{ nomd_bind }}"
+public_url = "{{ nomd_public_url }}"
+data_dir = "{{ nomd_data_dir }}"
+
+[auth]
+session_ttl = "{{ nomd_session_ttl }}"
+cookie_secure = {{ nomd_cookie_secure | bool | lower }}
+
+[integrations]
+refresh = "{{ nomd_integrations_refresh }}"
+timeout = "{{ nomd_integrations_timeout }}"
+
+[log]
+level = "{{ nomd_log_level }}"
+{% if nomd_extra_config %}
+
+{{ nomd_extra_config }}
+{% endif %}

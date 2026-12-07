@@ -64,6 +64,7 @@ nomd repair
 ## Documentation
 
 - [Installing](INSTALL.md)
+- [Deploying a server with Ansible](deploy/ansible/README.md)
 - [Using the desk](docs/desk.md)
 - [Coding-agent sessions](docs/agents.md)
 - [GitHub and JIRA](docs/integrations.md)

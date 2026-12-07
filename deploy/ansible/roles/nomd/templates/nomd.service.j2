@@ -1,0 +1,32 @@
+# {{ ansible_managed }}
+[Unit]
+Description=nomd server
+Documentation=https://github.com/ctron/nomd
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ nomd_system_user }}
+Group={{ nomd_system_group }}
+ExecStart={{ nomd_binary }} serve --config {{ nomd_config_dir }}/server.toml
+Restart=on-failure
+RestartSec=5s
+
+{% if nomd_systemd_hardening | bool %}
+# hardening: nomd only writes to its data directory
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths={{ nomd_data_dir }}
+{% endif %}
+
+[Install]
+WantedBy=multi-user.target

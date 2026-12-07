@@ -1,0 +1,24 @@
+# Copy to inventory.yml (ignored by git) and adapt. See README.md for all
+# variables (roles/nomd/defaults/main.yml).
+all:
+  children:
+    nomd:
+      hosts:
+        nomd.example.com:
+          ansible_user: root
+          # Served over HTTPS by Caddy, with a Let's Encrypt certificate. The
+          # DNS name must point at the host, ports 80 and 443 must be open.
+          nomd_domain: nomd.example.com
+          nomd_acme_email: you@example.com
+          # nomd_acme_staging: true     # while trying things out
+
+          # Pin a release for reproducible deployments (default: latest)
+          # nomd_version: v0.1.0-alpha.2
+
+          # Initial web UI user, created only when the database is new.
+          # Keep the password encrypted:
+          #   ansible-vault encrypt_string 'the password' --name nomd_admin_password
+          nomd_admin_user: alice
+          # nomd_admin_password: !vault |
+          #   $ANSIBLE_VAULT;1.1;AES256
+          #   ...

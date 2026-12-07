@@ -1,0 +1,23 @@
+# Caddy terminates TLS and gets and renews the Let's Encrypt certificate by
+# itself (HTTP-01/TLS-ALPN-01 challenges on ports 80/443).
+- name: Install caddy
+  ansible.builtin.package:
+    name: caddy
+    state: present
+
+- name: Write the Caddyfile
+  when: nomd_caddy_manage_caddyfile | bool
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    owner: root
+    group: root
+    mode: "0644"
+    validate: caddy validate --adapter caddyfile --config %s
+  notify: Reload caddy
+
+- name: Enable and start caddy
+  ansible.builtin.systemd_service:
+    name: caddy
+    enabled: true
+    state: started

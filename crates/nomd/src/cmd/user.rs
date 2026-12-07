@@ -8,9 +8,10 @@ use nomd_server::sea_orm as sea_orm_conn;
 
 #[derive(Subcommand)]
 pub enum UserCmd {
-    /// Create a user (prompts for the password)
+    /// Create a user (prompts for the password; when stdin is not a
+    /// terminal, reads it as one line from stdin)
     Create { username: Option<String> },
-    /// Change a user's password
+    /// Change a user's password (prompts, or reads one line from stdin)
     Passwd { username: String },
 }
 
@@ -51,7 +52,19 @@ pub async fn create_interactive(
     Ok((u.username, pw))
 }
 
+/// Ask for a new password twice, or, when stdin is not a terminal (scripts,
+/// Ansible), read it as one line from stdin.
 pub fn read_new_password() -> anyhow::Result<String> {
+    use std::io::{BufRead, IsTerminal};
+    if !std::io::stdin().is_terminal() {
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        let pw = line.trim_end_matches(['\r', '\n']).to_string();
+        if pw.is_empty() {
+            anyhow::bail!("expected the password as one line on stdin");
+        }
+        return Ok(pw);
+    }
     let pw = rpassword::prompt_password("password: ")?;
     let again = rpassword::prompt_password("repeat password: ")?;
     if pw != again {
