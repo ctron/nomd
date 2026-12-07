@@ -91,8 +91,9 @@ do that on a network you trust.
 
 ## Users
 
-The initial user is created by piping the password into `nomd user create`, which needs a nomd
-release newer than 0.1.0-alpha.2. With older releases, leave `nomd_admin_password` empty and
+The initial user is created by piping the password into `nomd user create` (stdin keeps it out
+of process listings and logs; the command also takes `--password-env <VAR>` for other scripts).
+Reading the password without a terminal needs a nomd release newer than 0.1.0-alpha.2. With older releases, leave `nomd_admin_password` empty and
 create the user on the host:
 
 ```sh

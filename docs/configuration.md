@@ -21,4 +21,6 @@ nomd user passwd <name>
 ```
 
 Both ask for the password; when stdin is not a terminal they read it as one line from stdin
-instead (`printf '%s\n' "$pw" | nomd user create alice`).
+instead (`printf '%s\n' "$pw" | nomd user create alice`). With `--password-env <VAR>` they take
+it from the environment variable you name (`NOMD_PASSWORD=… nomd user create alice
+--password-env NOMD_PASSWORD`); nothing is read from the environment unless you ask for it.
