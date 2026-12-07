@@ -1,0 +1,21 @@
+# Configuration
+
+All configuration lives in TOML files: no environment variables. `--config <path>` picks the file.
+
+| | default location | create with |
+|---|---|---|
+| server | `./nomd.toml`, else `~/.config/nomd/server.toml` | `nomd setup`, or `nomd config init --server` |
+| client | `~/.config/nomd/config.toml` | `nomd config init --client` |
+
+`nomd config check --server|--client` validates a file. Unknown keys are errors.
+
+The server keeps its database and keys in `~/.local/share/nomd` (macOS:
+`~/Library/Application Support/nomd`), unless `data_dir` in the server config says otherwise.
+Relative paths in a config file are relative to that file.
+
+## Users
+
+```sh
+nomd user create <name>
+nomd user passwd <name>
+```
