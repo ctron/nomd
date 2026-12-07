@@ -231,11 +231,11 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                             }
                         ></textarea>
                     </label>
+                    <MoveBox state node />
                 </div>
                 <div class="tab-panel" id="tab-links" role="tabpanel" aria-labelledby="tab-links-btn" class:hidden=move || tab.get() != Tab::Links>
                     <super::refs::RefEditor state node_id=id />
                     <RemoteLinks state node />
-                    <MoveBox state node />
                 </div>
                 <div class="tab-panel" id="tab-agent" role="tabpanel" aria-labelledby="tab-agent-btn" class:hidden=move || tab.get() != Tab::Agent>
                     // follows the card: it becomes a session card when its session reports
@@ -275,8 +275,8 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     }
 }
 
-/// The sections of the card editor, along a card's life: what it is, what it
-/// links to, and the agent working on it.
+/// The sections of the card editor, along a card's life: what it is (and on
+/// which desk), what it links to, and the agent working on it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Card,

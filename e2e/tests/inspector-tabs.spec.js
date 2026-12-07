@@ -30,6 +30,7 @@ test('the side panel has tabs and opens the next card on the last one', async ({
   const notes = page.getByLabel('Notes');
   await expect(tab('Card')).toHaveAttribute('aria-selected', 'true');
   await expect(notes).toHaveValue('notes of First');
+  await expect(page.getByText('Move to desk')).toBeVisible();
   await expect(page.getByText('Start an agent session')).toBeHidden();
 
   await tab('Agent').click();
@@ -40,7 +41,8 @@ test('the side panel has tabs and opens the next card on the last one', async ({
   await page.keyboard.press('ArrowLeft');
   await expect(tab('Links')).toHaveAttribute('aria-selected', 'true');
   await expect(tab('Links')).toBeFocused();
-  await expect(page.getByText('Move to desk')).toBeVisible();
+  await expect(page.getByText('References')).toBeVisible();
+  await expect(page.getByText('Move to desk')).toBeHidden();
 
   // dismiss the panel, then open another card: it opens on the same tab
   await page.keyboard.press('Escape');
