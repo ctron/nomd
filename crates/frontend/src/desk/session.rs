@@ -398,6 +398,14 @@ fn message_after_handoff(s: &Session) -> Option<LastState<'_>> {
     }
 }
 
+/// What the agent said last in the session details (the recap has its own place at the top).
+fn latest_text(s: &Session) -> Option<LastState<'_>> {
+    match s.state {
+        SessionState::Waiting => waiting_text(s).map(|text| LastState { label: "Needs input", text, at: None }),
+        _ => s.last_message.as_deref().map(|text| LastState { label: "Last message", text, at: s.last_message_at }),
+    }
+}
+
 fn session_preview(s: &Session) -> [Option<(&'static str, &str)>; 3] {
     match s.state {
         SessionState::Waiting => [waiting_text(s).map(|text| ("Needs input", text)), None, None],
@@ -543,20 +551,22 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
     let session = move || state.sessions.with(|m| m.get(&session_id).cloned());
     // Preserve the prompt's expansion state across session reports.
     let prompt_open = RwSignal::new(false);
-    let top = move || {
+    // the last known state comes first, in every state of the session; then
+    // state, age and prompt, then the handoff note: always in the same place
+    let head = move || {
         session().map(|s| {
-            let hint = resume_hint(&s);
-            let hint2 = hint.clone();
-            let cmd = s.resume_cmd.clone();
             let at = s.last_activity_at;
-            let latest = match s.state {
-                SessionState::Active => s.last_message.as_deref().map(|text| ("Last message", text.to_string(), s.last_message_at)),
-                SessionState::Waiting => waiting_text(&s).map(|text| ("Needs input", text.to_string(), None)),
-                SessionState::FollowUp => s.last_message.as_deref().map(|text| ("Last message", text.to_string(), s.last_message_at)),
-                _ => message_after_handoff(&s).or_else(|| s.last_state()).map(|l| (l.label, l.text.to_string(), l.at)),
-            };
-            let action = (s.state == SessionState::Active).then(|| current_action(&s).map(str::to_string)).flatten();
+            let recap_at = s.recap_at;
             view! {
+                    {s.recap.clone().map(|text| view! {
+                        <div class="recap">
+                            <div class="recap-head">
+                                "Last known state"
+                                {recap_at.map(|t| view! { <span>{move || format!(" · {}", ago(t, now.get()))}</span> })}
+                            </div>
+                            {text}
+                        </div>
+                    })}
                     <div class="row wrap">
                         <span class="pill agent">{s.agent.clone()}</span>
                         <span class=state_class(s.state)>{s.state.label()}</span>
@@ -572,6 +582,17 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                             <span class="muted">"Last prompt: "</span>{p}
                         </div>
                     })}
+            }
+        })
+    };
+    let top = move || {
+        session().map(|s| {
+            let hint = resume_hint(&s);
+            let hint2 = hint.clone();
+            let cmd = s.resume_cmd.clone();
+            let latest = latest_text(&s).map(|l| (l.label, l.text.to_string(), l.at));
+            let action = (s.state == SessionState::Active).then(|| current_action(&s).map(str::to_string)).flatten();
+            view! {
                     {latest.map(|(label, text, rat)| {
                         view! {
                             <div class="recap" class:message=label != "Last known state">
@@ -618,8 +639,9 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
     view! {
         <Show when=exists>
             <section class="session-details">
-                {top}
+                {head}
                 <SessionSummary state session_id />
+                {top}
                 {bottom}
             </section>
         </Show>
@@ -653,7 +675,7 @@ fn SessionSummary(state: DeskState, session_id: i64) -> impl IntoView {
     };
     let remove = move |_| {
         let ok = window()
-            .confirm_with_message("Delete the summary of this session?")
+            .confirm_with_message("Delete the handoff note of this session?")
             .unwrap_or(false);
         if ok {
             save(String::new());
@@ -663,7 +685,7 @@ fn SessionSummary(state: DeskState, session_id: i64) -> impl IntoView {
         if editing.get() {
             view! {
                 <div class="summary-box">
-                    <div class="recap-head">"Summary"</div>
+                    <div class="recap-head">"Handoff note"</div>
                     <textarea
                         class="summary-edit"
                         prop:value=move || draft.get()
@@ -681,7 +703,7 @@ fn SessionSummary(state: DeskState, session_id: i64) -> impl IntoView {
                 Some(t) => view! {
                     <div class="summary-box">
                         <div class="row summary-head">
-                            <div class="recap-head">"Summary"</div>
+                            <div class="recap-head">"Handoff note"</div>
                             <span class="spacer"></span>
                             <button type="button" class="link small" on:click=edit>"Edit"</button>
                             <button type="button" class="link small" on:click=remove>"Delete"</button>
@@ -692,7 +714,7 @@ fn SessionSummary(state: DeskState, session_id: i64) -> impl IntoView {
                     .into_any(),
                 None => view! {
                     <div class="row">
-                        <button type="button" class="link small" on:click=edit>"Add summary"</button>
+                        <button type="button" class="link small" on:click=edit>"Add handoff note"</button>
                     </div>
                 }
                     .into_any(),
