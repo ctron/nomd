@@ -21,6 +21,7 @@ test('the username menu opens Settings and logs out', async ({ page }) => {
   await account.focus();
   await page.keyboard.press('Enter');
   await expect(settings).toBeVisible();
+  await expect(page.locator('.account-version')).toHaveText(/^nomd \d+\.\d+\.\d+/);
   await page.keyboard.press('Escape');
   await expect(settings).toBeHidden();
   await expect(account).toBeFocused();

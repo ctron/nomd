@@ -315,6 +315,7 @@ fn Shell(#[prop(optional)] full: bool, children: Children) -> impl IntoView {
                 >
                     "Log out"
                 </button>
+                <div class="account-version">{concat!("nomd ", env!("CARGO_PKG_VERSION"))}</div>
             </div>
         </header>
         <main class:full=full>{children()}</main>
