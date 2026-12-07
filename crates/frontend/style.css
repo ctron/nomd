@@ -56,6 +56,15 @@ body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 header.top a.brand { color: inherit; text-decoration: none; }
 header.top .github-link { display: grid; place-items: center; padding: .25rem; color: var(--muted); }
 header.top .github-link:hover { color: var(--fg); }
+.account-trigger { display: inline-flex; align-items: center; gap: .55rem; }
+.account-trigger::after {
+  content: "";
+  width: .45em;
+  height: .45em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-.1em) rotate(45deg);
+}
 .account-menu {
   position: fixed;
   position-anchor: auto;
