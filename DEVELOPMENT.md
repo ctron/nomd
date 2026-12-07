@@ -6,6 +6,18 @@ just dev-server     # cargo watch, restarts `nomd serve`
 just test
 ```
 
+With Node.js 20 or newer, Trunk, and the Rust WASM target installed, run:
+
+```sh
+cd e2e
+npm ci
+npx playwright install chromium
+npm test
+```
+
+Playwright starts Trunk and intercepts the API requests used by the tests.
+A running nomd server and user account are unnecessary.
+
 ## Releasing
 
 Releases are built by `.github/workflows/release.yaml` when a version tag is pushed.

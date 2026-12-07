@@ -29,9 +29,12 @@ jobs:
       - name: Install Trunk
         run: cargo +stable binstall --no-confirm trunk@0.22.2
 
-      - name: Build WebAssembly frontend
-        working-directory: crates/frontend
-        run: trunk build --release --locked
+      - name: Build and test frontend in Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
         env:
           RUSTUP_TOOLCHAIN: stable
 
