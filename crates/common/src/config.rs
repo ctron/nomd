@@ -146,7 +146,7 @@ impl ServerConfig {
         {
             let (file, params) = rest.split_once('?').map_or((rest, None), |(f, p)| (f, Some(p)));
             if !file.is_empty() && file != ":memory:" && Path::new(file).is_relative() {
-                let mut resolved = format!("sqlite://{}", base.join(file).display());
+                let mut resolved = format!("sqlite://{}", url_path(&base.join(file)));
                 if let Some(p) = params {
                     resolved.push('?');
                     resolved.push_str(p);
@@ -157,11 +157,19 @@ impl ServerConfig {
     }
 }
 
+/// A path as written in a database URL. On Windows with `/` as separator:
+/// sea-orm checks the URL with `url::Url::parse`, which rejects
+/// `sqlite://C:\dir\nomd.db` (and SQLite takes `C:/dir/nomd.db` just as well).
+fn url_path(path: &Path) -> String {
+    let s = path.display().to_string();
+    if cfg!(windows) { s.replace('\\', "/") } else { s }
+}
+
 /// A `sqlite://` URL for a file, created if missing. The path is
 /// percent-encoded where sqlx would misread it (`%`, `?`, `#`).
 pub fn sqlite_url(path: &Path) -> String {
     let mut file = String::new();
-    for c in path.display().to_string().chars() {
+    for c in url_path(path).chars() {
         match c {
             '%' => file.push_str("%25"),
             '?' => file.push_str("%3F"),
