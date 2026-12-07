@@ -17,7 +17,7 @@ use crate::{
 use canvas::{Canvas, Viewport};
 use inspector::Inspector;
 use leptos::{prelude::*, task::spawn_local};
-use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
+use leptos_router::hooks::{use_location, use_navigate, use_params_map};
 use nomd_common::api::{EdgeKind, NewNode, NodeKind, NodeStatus, ServerEvent, UpdateDesk};
 use send_wrapper::SendWrapper;
 use state::{DeskState, Selection};
@@ -157,18 +157,43 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         }
     });
 
-    // `?select=<node id>` (card links): select that card once it is loaded
-    let query = use_query_map();
-    let wanted = query.with_untracked(|q| q.get("select").and_then(|v| v.parse::<i64>().ok()));
-    if let Some(id) = wanted {
-        let done = StoredValue::new(false);
-        Effect::new(move |_| {
-            if !done.get_value() && state.nodes.with(|m| m.contains_key(&id)) {
-                done.set_value(true);
-                state.selection.set(state::Selection::Node(id));
-            }
-        });
-    }
+    // `#<card id>`: the card selected in the sidebar is in the URL, and a URL
+    // with one (a card link, back/forward) selects that card once it is loaded
+    let hash = use_location().hash;
+    let wanted = Memo::new(move |_| hash.with(|h| h.trim_start_matches('#').parse::<i64>().ok()));
+    // the last card id taken over from (or written into) the URL
+    let synced = StoredValue::new(None::<i64>);
+    let pending = StoredValue::new(wanted.get_untracked().is_some());
+    Effect::new(move |_| {
+        let Some(id) = wanted.get() else {
+            synced.set_value(None);
+            return;
+        };
+        if synced.get_value() == Some(id) || !state.nodes.with(|m| m.contains_key(&id)) {
+            return;
+        }
+        synced.set_value(Some(id));
+        pending.set_value(false);
+        state.selection.set(Selection::Node(id));
+    });
+    let navigate_select = use_navigate();
+    Effect::new(move |_| {
+        let selected = match state.selection.get() {
+            Selection::Node(id) => Some(id),
+            _ => None,
+        };
+        // keep a card link until its card is there to be selected (or another one is)
+        if (pending.get_value() && selected.is_none()) || selected == synced.get_value() {
+            return;
+        }
+        pending.set_value(false);
+        synced.set_value(selected);
+        let url = match selected {
+            Some(id) => format!("/desk/{desk_id}#{id}"),
+            None => format!("/desk/{desk_id}"),
+        };
+        navigate_select(&url, leptos_router::NavigateOptions { replace: true, scroll: false, ..Default::default() });
+    });
 
     // a selected card that gets hidden is deselected
     Effect::new(move |_| {

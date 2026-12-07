@@ -108,7 +108,7 @@ pub fn NodeLink() -> impl IntoView {
         let Some(id) = id else { return error.set(Some("Not a card".into())) };
         match api::get_node(id).await {
             Ok(n) => navigate(
-                &format!("/desk/{}?select={id}", n.desk_id),
+                &format!("/desk/{}#{id}", n.desk_id),
                 leptos_router::NavigateOptions { replace: true, ..Default::default() },
             ),
             Err(_) => error.set(Some("This card does not exist anymore.".into())),

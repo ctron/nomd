@@ -213,9 +213,13 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .inspector form { display: flex; flex-direction: column; gap: .7rem; height: 100%; }
 .inspector .row label { flex: 1; }
 .inspector .grow { flex: 1; }
+/* the buttons line up with each other, and as a group with the title's first line */
+.inspector .title-actions { flex: none; display: flex; align-items: center; gap: .3rem; }
+.inspector button.card-id { padding: .15rem .35rem; font-size: .85rem; line-height: 1rem; font-variant-numeric: tabular-nums; }
+.inspector button.card-id:hover { color: var(--fg); }
 .inspector .row.title-row { align-items: baseline; flex-wrap: nowrap; gap: .4rem; }
 .inspector .title-text { margin: 0; font-size: 1.15rem; line-height: 1.3; overflow-wrap: anywhere; flex: 1; min-width: 0; }
-.inspector button.edit-title { flex: none; padding: .15rem .35rem; font-size: 1rem; line-height: 1; }
+.inspector button.edit-title { padding: .15rem .35rem; font-size: 1rem; line-height: 1; }
 .inspector button.edit-title:hover { color: var(--fg); }
 .inspector textarea { flex: 1; min-height: 8rem; resize: none; font: inherit; padding: .5rem .6rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
 .inspector select { font: inherit; padding: .45rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }

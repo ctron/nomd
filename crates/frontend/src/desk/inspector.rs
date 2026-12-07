@@ -21,6 +21,26 @@ pub fn Inspector(state: DeskState) -> impl IntoView {
     }
 }
 
+/// The card's id (`#42`, as the CLI and agents name it); a click copies a link to the card.
+#[component]
+fn CardId(state: DeskState, id: i64) -> impl IntoView {
+    let copy = move |_| {
+        let link = format!("{}/node/{id}", crate::util::origin());
+        let promise = window().navigator().clipboard().write_text(&link);
+        spawn_local(async move {
+            match wasm_bindgen_futures::JsFuture::from(promise).await {
+                Ok(_) => state.show_notice(format!("Copied the link to card #{id}")),
+                Err(_) => state.show_error(format!("Could not copy the link to card #{id}")),
+            }
+        });
+    };
+    view! {
+        <button type="button" class="link card-id" title="Card id: click to copy a link to this card" on:click=copy>
+            {format!("#{id}")}
+        </button>
+    }
+}
+
 #[component]
 fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let initial = node.get_untracked();
@@ -167,15 +187,18 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                     view! {
                         <div class="row title-row">
                             <h2 class="title-text" on:dblclick=move |_| editing_title.set(true)>{move || title.get()}</h2>
-                            <button
-                                type="button"
-                                class="link edit-title"
-                                title="Edit the title"
-                                aria-label="Edit the title"
-                                on:click=move |_| editing_title.set(true)
-                            >
-                                "✎"
-                            </button>
+                            <span class="title-actions">
+                                <button
+                                    type="button"
+                                    class="link edit-title"
+                                    title="Edit the title"
+                                    aria-label="Edit the title"
+                                    on:click=move |_| editing_title.set(true)
+                                >
+                                    "✎"
+                                </button>
+                                <CardId state id />
+                            </span>
                         </div>
                     }
                         .into_any()
