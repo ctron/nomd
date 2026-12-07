@@ -32,13 +32,15 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let kind = RwSignal::new(initial.kind);
     let color = RwSignal::new(initial.color.clone().unwrap_or_default());
     let dirty = RwSignal::new(false);
-    // a node just created on the canvas: select its title, ready to be typed over
+    // the title is plain text until edited; a node just created on the canvas
+    // (or one without a title) starts with its title selected, ready to be typed over
+    let editing_title = RwSignal::new(state.fresh.get_untracked() == Some(id) || initial.title.is_empty());
     let title_ref = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
-        if let Some(input) = title_ref.get()
-            && state.fresh.get_untracked() == Some(id)
-        {
-            state.fresh.set(None);
+        if let Some(input) = title_ref.get() {
+            if state.fresh.get_untracked() == Some(id) {
+                state.fresh.set(None);
+            }
             // after the value is in (it is set reactively, which clears a selection)
             request_animation_frame(move || {
                 let _ = input.focus();
@@ -79,6 +81,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
             match api::update_node(id, upd).await {
                 Ok(n) => {
                     reset(&n);
+                    editing_title.set(n.title.is_empty());
                     state.upsert_node(n);
                 }
                 Err(e) if e.is_conflict() => {
@@ -126,20 +129,57 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                 ev.prevent_default();
                 save();
             }>
-                <label>
-                    <input
-                        type="text"
-                        class="title"
-                        aria-label="Title"
-                        placeholder="Title"
-                        node_ref=title_ref
-                        prop:value=title
-                        on:input=move |ev| {
-                            title.set(event_target_value(&ev));
-                            edited();
-                        }
-                    />
-                </label>
+                {move || if editing_title.get() {
+                    view! {
+                        <input
+                            type="text"
+                            class="title"
+                            aria-label="Title"
+                            placeholder="Title"
+                            node_ref=title_ref
+                            prop:value=title
+                            on:input=move |ev| {
+                                title.set(event_target_value(&ev));
+                                edited();
+                            }
+                            on:keydown=move |ev| {
+                                if ev.key() == "Escape" {
+                                    ev.prevent_default();
+                                    let (t, b) = node.with_untracked(|n| (n.title.clone(), n.body.clone()));
+                                    title.set(t);
+                                    // nothing else edited: nothing left to save
+                                    if body.get_untracked() == b {
+                                        dirty.set(false);
+                                    }
+                                    editing_title.set(false);
+                                }
+                            }
+                            // an edited title stays until saved, like the notes
+                            on:blur=move |_| {
+                                if !title.get_untracked().is_empty() {
+                                    editing_title.set(false);
+                                }
+                            }
+                        />
+                    }
+                        .into_any()
+                } else {
+                    view! {
+                        <div class="row title-row">
+                            <h2 class="title-text" on:dblclick=move |_| editing_title.set(true)>{move || title.get()}</h2>
+                            <button
+                                type="button"
+                                class="link edit-title"
+                                title="Edit the title"
+                                aria-label="Edit the title"
+                                on:click=move |_| editing_title.set(true)
+                            >
+                                "✎"
+                            </button>
+                        </div>
+                    }
+                        .into_any()
+                }}
                 <Show when=move || { status.track(); super::refs::done_hint(state, id) }>
                     <div class="done-hint">
                         <span>"Everything this card references is closed."</span>
