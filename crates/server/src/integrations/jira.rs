@@ -17,9 +17,18 @@ pub async fn fetch(c: &Conn<'_>, key: &str) -> Result<Item, FetchError> {
 
 pub async fn search(c: &Conn<'_>, jql: &str) -> Result<Vec<Item>, FetchError> {
     let body = json!({"jql": jql, "maxResults": SEARCH_LIMIT, "fields": FIELDS});
-    // Cloud removed `/search` in favour of `/search/jql`; Server/DC only has `/search`
-    let path = if is_cloud(&c.model.host) { "/rest/api/2/search/jql" } else { "/rest/api/2/search" };
-    let v = c.post(path, &body).await?;
+    // Cloud removed `/search` in favour of `/search/jql`; Server/DC only has `/search`.
+    // Cloud behind a custom domain isn't recognised by its host, but answers 410 Gone.
+    const OLD: &str = "/rest/api/2/search";
+    const NEW: &str = "/rest/api/2/search/jql";
+    let v = if is_cloud(&c.model.host) {
+        c.post(NEW, &body).await?
+    } else {
+        match c.post(OLD, &body).await {
+            Err(FetchError::Gone(_)) => c.post(NEW, &body).await?,
+            r => r?,
+        }
+    };
     Ok(v.get("issues")
         .and_then(Value::as_array)
         .into_iter()

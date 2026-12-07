@@ -116,6 +116,9 @@ async fn mock(req: HttpRequest, body: web::Bytes, m: web::Data<Shared>) -> HttpR
             Some(v) => HttpResponse::Ok().json(v),
             None => HttpResponse::NotFound().json(json!({"errorMessages": ["Issue does not exist"]})),
         },
+        ["jiracloud", "rest", "api", "2", "search"] => HttpResponse::Gone().json(json!({
+            "errorMessages": ["The requested API has been removed. Please migrate to the /rest/api/3/search/jql API."]
+        })),
         [inst, "rest", "api", "2", "search", ..] => {
             let q: Value = serde_json::from_slice(&body).unwrap();
             m.searches.push((path.clone(), q["jql"].as_str().unwrap().to_string()));
@@ -350,6 +353,7 @@ async fn anonymous_connections() {
         m.github.insert("secret/r/3".into(), gh_issue("secret/r", 3, "Hidden", json!({})));
         m.private.insert("secret/r".into());
         m.jira.insert("jira1/PUB-1".into(), jira_issue("PUB-1", "Public issue", "new"));
+        m.jira.insert("jiracloud/CLD-1".into(), jira_issue("CLD-1", "Cloud issue", "new"));
     }
     let mock = start_mock(m.clone());
 
@@ -398,7 +402,17 @@ async fn anonymous_connections() {
     let items: Vec<ImportItem> = json_of!(app, get, &tb,
         format!("/api/integrations/{}/search?q={}", jira.id, jql.replace(' ', "%20").replace('=', "%3D")), json!(null));
     assert_eq!(items.len(), 1);
-    assert_eq!(m.lock().unwrap().searches, [("/jira1/rest/api/2/search".to_string(), jql)]);
+    assert_eq!(m.lock().unwrap().searches, [("/jira1/rest/api/2/search".to_string(), jql.clone())]);
+
+    // JIRA Cloud behind its own domain: /search is gone, /search/jql is used instead
+    let cloud: Integration = json_of!(app, post, &tb, "/api/integrations", json!({
+        "kind": "jira", "base_url": "https://issues.example.com", "api_url": format!("{mock}/jiracloud")
+    }));
+    m.lock().unwrap().searches.clear();
+    let items: Vec<ImportItem> = json_of!(app, get, &tb,
+        format!("/api/integrations/{}/search?q={}", cloud.id, jql.replace(' ', "%20").replace('=', "%3D")), json!(null));
+    assert_eq!(items.len(), 1);
+    assert_eq!(m.lock().unwrap().searches, [("/jiracloud/rest/api/2/search/jql".to_string(), jql)]);
 
     // rate limited: no more requests until the reset
     settle().await;

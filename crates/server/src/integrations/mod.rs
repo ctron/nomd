@@ -84,6 +84,8 @@ pub enum FetchError {
     NotVisible,
     NotFound,
     RateLimited(OffsetDateTime),
+    /// The API was removed (410 Gone)
+    Gone(String),
     /// Network, unexpected answers, ...
     Other(String),
 }
@@ -95,6 +97,7 @@ impl std::fmt::Display for FetchError {
             Self::NotVisible => f.write_str("not found or not visible without a token"),
             Self::NotFound => f.write_str("not found (or no access)"),
             Self::RateLimited(until) => write!(f, "rate limited until {}", until.format(format_description!("[hour]:[minute] UTC")).map_err(|_| std::fmt::Error)?),
+            Self::Gone(m) => write!(f, "410 Gone{}", if m.is_empty() { String::new() } else { format!(": {m}") }),
             Self::Other(m) => f.write_str(m),
         }
     }
@@ -171,6 +174,7 @@ impl Conn<'_> {
             // GitHub answers 404 for private repositories it doesn't let you see
             StatusCode::NOT_FOUND => FetchError::NotFound,
             StatusCode::FORBIDDEN => FetchError::Auth(or(message, "403 Forbidden")),
+            StatusCode::GONE => FetchError::Gone(message),
             s => FetchError::Other(format!("{s}{}", if message.is_empty() { String::new() } else { format!(": {message}") })),
         })
     }
