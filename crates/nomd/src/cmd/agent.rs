@@ -31,7 +31,7 @@ pub enum AgentCmd {
     },
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Agent {
     /// Claude Code
     Claude,
@@ -40,8 +40,17 @@ pub enum Agent {
 }
 
 impl Agent {
+    pub const ALL: [Agent; 2] = [Agent::Claude, Agent::Codex];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+        }
+    }
+
     /// The name used in `nomd hook <name>` and as CLI command.
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
@@ -56,7 +65,7 @@ impl Agent {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Scope {
     /// For you, in all projects (~/.claude/settings.json, ~/.codex/hooks.json)
     User,
@@ -91,7 +100,7 @@ impl AgentCmd {
 }
 
 /// The words calling nomd, including a non-default client config.
-fn nomd_command(nomd: Option<String>, config: Option<&Path>) -> anyhow::Result<Vec<String>> {
+pub fn nomd_command(nomd: Option<String>, config: Option<&Path>) -> anyhow::Result<Vec<String>> {
     let mut words = vec![nomd.unwrap_or_else(|| "nomd".into())];
     if let Some(c) = config {
         words.push("--config".into());
@@ -100,7 +109,7 @@ fn nomd_command(nomd: Option<String>, config: Option<&Path>) -> anyhow::Result<V
     Ok(words)
 }
 
-fn shell_line(words: &[String]) -> String {
+pub fn shell_line(words: &[String]) -> String {
     words.iter().map(|w| shell_word(w)).collect::<Vec<_>>().join(" ")
 }
 
@@ -273,7 +282,7 @@ fn write_json(path: &Path, value: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn init(
+pub fn init(
     agent: Agent,
     config: Option<PathBuf>,
     scope: Scope,
@@ -361,10 +370,174 @@ fn init(
     Ok(())
 }
 
+/// The settings file of an agent's hooks.
+pub fn hooks_path(agent: Agent, scope: Scope) -> anyhow::Result<PathBuf> {
+    match agent {
+        Agent::Claude => claude_settings_path(scope),
+        Agent::Codex => codex_hooks_path(scope),
+    }
+}
+
+fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(None),
+        Ok(text) => Ok(Some(
+            serde_json::from_str(&text).with_context(|| format!("{} is not valid JSON", path.display()))?,
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+/// All nomd hook entries of the agent in the settings.
+fn nomd_hooks_mut(settings: &mut Value, agent: Agent) -> Vec<&mut Value> {
+    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return vec![];
+    };
+    hooks
+        .values_mut()
+        .filter_map(Value::as_array_mut)
+        .flatten()
+        .filter_map(|g| g.get_mut("hooks").and_then(Value::as_array_mut))
+        .flatten()
+        .filter(|h| is_nomd_hook(h, agent))
+        .collect()
+}
+
+/// The programs (first word of the command) the agent's nomd hooks call in
+/// the settings at `path`; empty if nomd is not set up there.
+pub fn hook_programs(agent: Agent, path: &Path) -> anyhow::Result<Vec<String>> {
+    let Some(mut settings) = read_settings(path)? else {
+        return Ok(vec![]);
+    };
+    let mut programs: Vec<String> = nomd_hooks_mut(&mut settings, agent)
+        .into_iter()
+        .filter_map(|h| h.get("command").and_then(Value::as_str).map(|c| first_word(c).0))
+        .collect();
+    programs.sort();
+    programs.dedup();
+    Ok(programs)
+}
+
+/// Make the agent's nomd hooks in the settings at `path` call `program`,
+/// keeping their arguments. Returns whether something changed.
+pub fn repoint_hooks(agent: Agent, path: &Path, program: &str) -> anyhow::Result<bool> {
+    let Some(mut settings) = read_settings(path)? else {
+        return Ok(false);
+    };
+    let mut changed = false;
+    for hook in nomd_hooks_mut(&mut settings, agent) {
+        let Some(command) = hook.get("command").and_then(Value::as_str) else {
+            continue;
+        };
+        let (old, rest) = first_word(command);
+        if old != program {
+            hook["command"] = Value::String(format!("{}{rest}", shell_word(program)));
+            changed = true;
+        }
+    }
+    if changed {
+        write_json(path, &settings)?;
+    }
+    Ok(changed)
+}
+
+/// Split the first word (unquoted) off a shell line written by [`shell_line`].
+fn first_word(line: &str) -> (String, &str) {
+    let line = line.trim_start();
+    let mut word = String::new();
+    let mut chars = line.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\'' => {
+                for (_, c) in chars.by_ref() {
+                    if c == '\'' {
+                        break;
+                    }
+                    word.push(c);
+                }
+            }
+            '\\' => {
+                if let Some((_, c)) = chars.next() {
+                    word.push(c);
+                }
+            }
+            c if c.is_whitespace() => return (word, &line[i..]),
+            c => word.push(c),
+        }
+    }
+    (word, "")
+}
+
+/// The program of the user-scope `nomd` MCP server registered with the agent.
+pub fn mcp_program(agent: Agent) -> Option<String> {
+    let home = directories::BaseDirs::new()?.home_dir().to_path_buf();
+    match agent {
+        Agent::Claude => {
+            let path = match std::env::var_os("CLAUDE_CONFIG_DIR") {
+                Some(d) => PathBuf::from(d).join(".claude.json"),
+                None => home.join(".claude.json"),
+            };
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+            v.pointer("/mcpServers/nomd/command")?.as_str().map(str::to_string)
+        }
+        Agent::Codex => {
+            let dir = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex"));
+            let t: toml::Table = toml::from_str(&std::fs::read_to_string(dir.join("config.toml")).ok()?).ok()?;
+            t.get("mcp_servers")?.get("nomd")?.get("command")?.as_str().map(str::to_string)
+        }
+    }
+}
+
+/// Register the user-scope `nomd` MCP server again, with `nomd_words`.
+pub fn reregister_mcp(agent: Agent, nomd_words: &[String]) -> anyhow::Result<()> {
+    let cli = agent.name();
+    let scope: &[&str] = match agent {
+        Agent::Claude => &["--scope", "user"],
+        Agent::Codex => &[],
+    };
+    let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    quiet(Command::new(cli).args(["mcp", "remove"]).args(scope).arg("nomd"))
+        .with_context(|| format!("running {cli}"))?;
+    let status = quiet(Command::new(cli).args(["mcp", "add"]).args(scope).args(["nomd", "--"]).args(nomd_words).arg("mcp"))?;
+    if !status.success() {
+        bail!("`{cli} mcp add` failed");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn split_first_word() {
+        assert_eq!(first_word("nomd hook claude"), ("nomd".to_string(), " hook claude"));
+        assert_eq!(
+            first_word("'/a b/it'\\''s/nomd' --config /x hook codex"),
+            ("/a b/it's/nomd".to_string(), " --config /x hook codex")
+        );
+        assert_eq!(first_word("nomd"), ("nomd".to_string(), ""));
+    }
+
+    #[test]
+    fn repoint() {
+        let dir = std::env::temp_dir().join(format!("nomd-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut s = json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify-send done"}]}]}});
+        merge_hooks(&mut s, Agent::Claude, "/old/nomd --config /c.toml hook claude").unwrap();
+        write_json(&path, &s).unwrap();
+        assert_eq!(hook_programs(Agent::Claude, &path).unwrap(), ["/old/nomd"]);
+        assert!(repoint_hooks(Agent::Claude, &path, "/new dir/nomd").unwrap());
+        assert_eq!(hook_programs(Agent::Claude, &path).unwrap(), ["/new dir/nomd"]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("'/new dir/nomd' --config /c.toml hook claude"));
+        assert!(text.contains("notify-send done"));
+        assert!(!repoint_hooks(Agent::Claude, &path, "/new dir/nomd").unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn merge_into_empty() {

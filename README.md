@@ -11,20 +11,18 @@ SQLite. Everything ships as one `nomd` binary.
 
 Prebuilt binaries for Linux (x86_64, aarch64), macOS (Apple silicon) and Windows (x86_64)
 are attached to each [GitHub release](https://github.com/ctron/nomd/releases), with the web UI
-embedded. Download the one for your platform and put it on your `PATH` as `nomd`, or let
-[cargo binstall](https://github.com/cargo-bins/cargo-binstall) do it:
+embedded. On Linux and macOS, download the one for your platform and run `setup`:
 
 ```sh
-cargo binstall --git https://github.com/ctron/nomd nomd
+chmod +x nomd-x86_64-unknown-linux-gnu
+./nomd-x86_64-unknown-linux-gnu setup
 ```
 
-## Quickstart
-
-```sh
-just install                    # builds the web UI, installs nomd into ~/.cargo/bin
-nomd config init --server       # writes ./nomd.toml
-nomd serve                      # asks for the initial user on first start
-```
+`setup` creates the server configuration and the initial user, installs the binary to
+`~/.local/bin`, runs the server as a background service that starts when you log in, logs this
+computer in, and sets up Claude Code and Codex. Run it again to change settings, and
+`nomd doctor` / `nomd repair` to check and fix an installation. [INSTALL.md](INSTALL.md) has
+the details: network access, connecting more machines, upgrading, backup and uninstalling.
 
 Open http://localhost:8080.
 
@@ -139,10 +137,14 @@ picks the file.
 
 | | default location | create with |
 |---|---|---|
-| server | `./nomd.toml`, else `~/.config/nomd/server.toml` | `nomd config init --server` |
+| server | `./nomd.toml`, else `~/.config/nomd/server.toml` | `nomd setup`, or `nomd config init --server` |
 | client | `~/.config/nomd/config.toml` | `nomd config init --client` |
 
 `nomd config check --server|--client` validates a file. Unknown keys are errors.
+
+The server keeps its database and keys in `~/.local/share/nomd` (macOS:
+`~/Library/Application Support/nomd`), unless `data_dir` in the server config says otherwise.
+Relative paths in a config file are relative to that file.
 
 ## Users
 

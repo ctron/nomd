@@ -18,6 +18,25 @@ npm test
 Playwright starts Trunk and intercepts the API requests used by the tests.
 A running nomd server and user account are unnecessary.
 
+## Running from the checkout
+
+```sh
+just install    # builds the web UI, installs nomd into ~/.cargo/bin
+nomd serve      # uses ./nomd.toml (data in ./data), asks for the initial user on first start
+```
+
+`./nomd.toml` takes precedence over `~/.config/nomd/server.toml` when nomd is started in the
+checkout. `nomd setup` and `nomd service` always use the user config, so a development server
+and an installed one don't get mixed up.
+
+## Testing the installation
+
+The CI job `install` runs `scripts/test-install.sh` on Linux (systemd --user) and macOS
+(launchd): it runs `nomd setup`, changes the settings, stops and starts the service, moves the
+binary and runs `nomd repair`, and uninstalls the service. It installs into the real home
+directory, so it refuses to run outside CI. To run it locally, use a throwaway machine or a
+container with systemd, and set `NOMD_INSTALL_TEST=1`.
+
 ## Releasing
 
 Releases are built by `.github/workflows/release.yaml` when a version tag is pushed.

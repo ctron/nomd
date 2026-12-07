@@ -17,8 +17,22 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Set up nomd on this computer (server, service, login, agents), or
+    /// change an existing installation. `--config` names the server config.
+    Setup(cmd::setup::SetupArgs),
     /// Run the server (API + web UI)
     Serve,
+    /// Manage the background service running the server
+    #[command(subcommand)]
+    Service(cmd::service::ServiceCmd),
+    /// Check the installation (service, server, login, agents)
+    Doctor,
+    /// Check the installation and fix what can be fixed
+    Repair {
+        /// Fix without asking
+        #[arg(short, long)]
+        yes: bool,
+    },
     /// Manage configuration files
     #[command(subcommand)]
     Config(cmd::config::ConfigCmd),
@@ -90,7 +104,11 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let rt = tokio::runtime::Runtime::new()?;
     match cli.command {
+        Command::Setup(args) => rt.block_on(cmd::setup::run(cli.config, args)),
         Command::Serve => rt.block_on(cmd::serve::run(cli.config)),
+        Command::Service(c) => rt.block_on(c.run(cli.config)),
+        Command::Doctor => rt.block_on(cmd::repair::run(cli.config, false, false)),
+        Command::Repair { yes } => rt.block_on(cmd::repair::run(cli.config, true, yes)),
         Command::Config(c) => c.run(cli.config),
         Command::User(c) => rt.block_on(c.run(cli.config)),
         Command::Login { server, machine, username } => {

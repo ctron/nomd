@@ -38,7 +38,8 @@ pub struct ServerConfig {
 pub struct ServerSection {
     pub bind: String,
     pub public_url: String,
-    /// Directory for generated state (cookie signing key, ...).
+    /// Directory for the database and generated state (keys). Default: the
+    /// platform's data directory, see [`default_data_dir`].
     pub data_dir: PathBuf,
 }
 
@@ -47,23 +48,17 @@ impl Default for ServerSection {
         Self {
             bind: "127.0.0.1:8080".into(),
             public_url: "http://localhost:8080".into(),
-            data_dir: "./data".into(),
+            data_dir: default_data_dir(),
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DatabaseSection {
-    pub url: String,
-}
-
-impl Default for DatabaseSection {
-    fn default() -> Self {
-        Self {
-            url: "sqlite://./data/nomd.db?mode=rwc".into(),
-        }
-    }
+    /// Database URL. Default: `nomd.db` in the data directory.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -130,6 +125,62 @@ pub struct LogSection {
     pub level: String,
 }
 
+impl ServerConfig {
+    /// The database URL: the configured one, or `nomd.db` in the data directory.
+    pub fn database_url(&self) -> String {
+        match &self.database.url {
+            Some(url) => url.clone(),
+            None => sqlite_url(&self.server.data_dir.join("nomd.db")),
+        }
+    }
+
+    /// Make relative paths (`data_dir`, the file of a `sqlite://` URL)
+    /// relative to `base`, the directory of the config file, instead of the
+    /// working directory.
+    pub fn resolve_paths(&mut self, base: &Path) {
+        if self.server.data_dir.is_relative() {
+            self.server.data_dir = base.join(&self.server.data_dir);
+        }
+        if let Some(url) = &self.database.url
+            && let Some(rest) = url.strip_prefix("sqlite://")
+        {
+            let (file, params) = rest.split_once('?').map_or((rest, None), |(f, p)| (f, Some(p)));
+            if !file.is_empty() && file != ":memory:" && Path::new(file).is_relative() {
+                let mut resolved = format!("sqlite://{}", base.join(file).display());
+                if let Some(p) = params {
+                    resolved.push('?');
+                    resolved.push_str(p);
+                }
+                self.database.url = Some(resolved);
+            }
+        }
+    }
+}
+
+/// A `sqlite://` URL for a file, created if missing. The path is
+/// percent-encoded where sqlx would misread it (`%`, `?`, `#`).
+pub fn sqlite_url(path: &Path) -> String {
+    let mut file = String::new();
+    for c in path.display().to_string().chars() {
+        match c {
+            '%' => file.push_str("%25"),
+            '?' => file.push_str("%3F"),
+            '#' => file.push_str("%23"),
+            c => file.push(c),
+        }
+    }
+    format!("sqlite://{file}?mode=rwc")
+}
+
+/// The platform's data directory for nomd: `$XDG_DATA_HOME/nomd`
+/// (`~/.local/share/nomd`) on Linux, `~/Library/Application Support/nomd` on
+/// macOS; `./data` if there is no home directory.
+pub fn default_data_dir() -> PathBuf {
+    project_dirs()
+        .map(|d| d.data_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("./data"))
+}
+
 impl Default for LogSection {
     fn default() -> Self {
         Self {
@@ -145,11 +196,14 @@ pub const SERVER_TEMPLATE: &str = r#"# nomd server configuration
 bind = "127.0.0.1:8080"
 # URL under which the server is reachable (used in links and for agents)
 public_url = "http://localhost:8080"
-# Directory for generated state (cookie signing key, ...)
-data_dir = "./data"
+# Directory for the database and generated keys; relative paths are relative
+# to this file. Default: ~/.local/share/nomd (Linux),
+# ~/Library/Application Support/nomd (macOS)
+# data_dir = "/path/to/data"
 
 [database]
-url = "sqlite://./data/nomd.db?mode=rwc"
+# Default: nomd.db in the data directory
+# url = "sqlite:///path/to/nomd.db?mode=rwc"
 
 [auth]
 # Lifetime of a remembered browser login
@@ -294,6 +348,14 @@ pub fn default_server_config_path() -> PathBuf {
         .unwrap_or(local)
 }
 
+/// The server config in the user's config directory (where `nomd setup`
+/// writes it), regardless of a `./nomd.toml`.
+pub fn user_server_config_path() -> PathBuf {
+    project_dirs()
+        .map(|d| d.config_dir().join("server.toml"))
+        .unwrap_or_else(|| PathBuf::from("nomd.toml"))
+}
+
 pub fn default_client_config_path() -> PathBuf {
     project_dirs()
         .map(|d| d.config_dir().join("config.toml"))
@@ -369,6 +431,40 @@ mod tests {
         let msg = e.to_string();
         assert!(msg.contains("bnid"), "{msg}");
         assert!(msg.contains("line 2"), "{msg}");
+    }
+
+    #[test]
+    fn database_defaults_to_data_dir() {
+        let c: ServerConfig = parse(Path::new("t"), "[server]\ndata_dir = \"/srv/my data\"\n").unwrap();
+        assert_eq!(c.database_url(), "sqlite:///srv/my data/nomd.db?mode=rwc");
+        assert_eq!(sqlite_url(Path::new("/a%b/c?#.db")), "sqlite:///a%25b/c%3F%23.db?mode=rwc");
+        let c: ServerConfig = parse(Path::new("t"), "[database]\nurl = \"sqlite::memory:\"\n").unwrap();
+        assert_eq!(c.database_url(), "sqlite::memory:");
+    }
+
+    #[test]
+    fn relative_paths_follow_the_config_file() {
+        let mut c: ServerConfig = parse(
+            Path::new("t"),
+            "[server]\ndata_dir = \"./data\"\n[database]\nurl = \"sqlite://./data/nomd.db?mode=rwc\"\n",
+        )
+        .unwrap();
+        c.resolve_paths(Path::new("/etc/nomd"));
+        assert_eq!(c.server.data_dir, Path::new("/etc/nomd/./data"));
+        assert_eq!(c.database_url(), "sqlite:///etc/nomd/./data/nomd.db?mode=rwc");
+
+        let mut c: ServerConfig = parse(
+            Path::new("t"),
+            "[server]\ndata_dir = \"/var/x\"\n[database]\nurl = \"sqlite:///var/x/n.db\"\n",
+        )
+        .unwrap();
+        c.resolve_paths(Path::new("/etc/nomd"));
+        assert_eq!(c.server.data_dir, Path::new("/var/x"));
+        assert_eq!(c.database_url(), "sqlite:///var/x/n.db");
+
+        let mut c: ServerConfig = parse(Path::new("t"), "[database]\nurl = \"sqlite::memory:\"\n").unwrap();
+        c.resolve_paths(Path::new("/etc/nomd"));
+        assert_eq!(c.database_url(), "sqlite::memory:");
     }
 
     #[test]

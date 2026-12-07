@@ -103,7 +103,38 @@ pub async fn machine_login(server: &str, login: &MachineLogin) -> anyhow::Result
     Ok(resp.json().await?)
 }
 
+/// Whether a client config's token works.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TokenState {
+    Valid { username: String },
+    /// The server rejects it (removed machine, other server, ...)
+    Rejected,
+    /// No answer from the server
+    Unreachable(String),
+}
+
 impl Client {
+    /// Check the token against the server.
+    pub async fn check_token(&self) -> TokenState {
+        let resp = self
+            .http
+            .get(format!("{}/api/me", self.base))
+            .bearer_auth(self.token())
+            .send()
+            .await;
+        match resp {
+            Err(e) => TokenState::Unreachable(format!("{e}")),
+            Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED || r.status() == reqwest::StatusCode::FORBIDDEN => {
+                TokenState::Rejected
+            }
+            Ok(r) if r.status().is_success() => match r.json::<nomd_common::api::Me>().await {
+                Ok(me) => TokenState::Valid { username: me.username },
+                Err(e) => TokenState::Unreachable(format!("unexpected answer: {e}")),
+            },
+            Ok(r) => TokenState::Unreachable(format!("HTTP {}", r.status())),
+        }
+    }
+
     pub fn new(config: ClientConfig) -> anyhow::Result<Self> {
         if config.token.as_deref().unwrap_or("").is_empty() {
             bail!("no token configured; run `nomd login --server <url>`");

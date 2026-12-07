@@ -7,6 +7,9 @@ use chrono::Utc;
 use nomd_entity::user;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 
+/// Minimum length of a password.
+pub const MIN_PASSWORD_LEN: usize = 8;
+
 pub async fn count(db: &impl ConnectionTrait) -> anyhow::Result<u64> {
     Ok(user::Entity::find().count(db).await?)
 }
@@ -16,8 +19,8 @@ pub async fn create(db: &impl ConnectionTrait, username: &str, password: &str) -
     if username.is_empty() {
         anyhow::bail!("username must not be empty");
     }
-    if password.len() < 8 {
-        anyhow::bail!("password must have at least 8 characters");
+    if password.len() < MIN_PASSWORD_LEN {
+        anyhow::bail!("password must have at least {MIN_PASSWORD_LEN} characters");
     }
     let hash = hash_password(password)?;
     let model = user::ActiveModel {

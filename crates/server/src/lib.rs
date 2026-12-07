@@ -54,6 +54,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         .configure(assets::routes);
 }
 
+/// Response header with the server's version.
+pub const VERSION_HEADER: &str = "x-nomd-version";
+
 pub async fn run(config: ServerConfig, db: DatabaseConnection) -> anyhow::Result<()> {
     let key = key::load_or_create(&config.server.data_dir)?;
     let secrets = integrations::secrets::Secrets::load_or_create(&config.server.data_dir)?;
@@ -78,6 +81,8 @@ pub async fn run(config: ServerConfig, db: DatabaseConnection) -> anyhow::Result
                     .build(),
             )
             .wrap(middleware::from_fn(move |req, next| auth::persist_login(req, next, ttl)))
+            // lets `nomd doctor` notice a server still running an older binary
+            .wrap(middleware::DefaultHeaders::new().add((VERSION_HEADER, env!("CARGO_PKG_VERSION"))))
             .wrap(middleware::Logger::new("%r %s %Dms").exclude("/api/events"))
             .configure(configure)
     })

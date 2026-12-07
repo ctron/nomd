@@ -17,9 +17,9 @@ pub enum UserCmd {
 impl UserCmd {
     pub async fn run(self, config: Option<PathBuf>) -> anyhow::Result<()> {
         let config = super::load_server_config(config)?;
-        let db = nomd_server::db::connect(&config.database.url).await?;
+        let db = super::open_db(&config).await?;
         match self {
-            Self::Create { username } => create_interactive(&db, username).await,
+            Self::Create { username } => create_interactive(&db, username).await.map(|_| ()),
             Self::Passwd { username } => {
                 let pw = read_new_password()?;
                 nomd_server::service::users::set_password(&db, &username, &pw).await?;
@@ -30,7 +30,11 @@ impl UserCmd {
     }
 }
 
-pub async fn create_interactive(db: &DatabaseConnection, username: Option<String>) -> anyhow::Result<()> {
+/// Create a user, asking for what is missing. Returns the name and password.
+pub async fn create_interactive(
+    db: &DatabaseConnection,
+    username: Option<String>,
+) -> anyhow::Result<(String, String)> {
     let username = match username {
         Some(u) => u,
         None => {
@@ -44,10 +48,10 @@ pub async fn create_interactive(db: &DatabaseConnection, username: Option<String
     let pw = read_new_password()?;
     let u = nomd_server::service::users::create(db, &username, &pw).await?;
     println!("created user {}", u.username);
-    Ok(())
+    Ok((u.username, pw))
 }
 
-fn read_new_password() -> anyhow::Result<String> {
+pub fn read_new_password() -> anyhow::Result<String> {
     let pw = rpassword::prompt_password("password: ")?;
     let again = rpassword::prompt_password("repeat password: ")?;
     if pw != again {

@@ -27,6 +27,8 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 chrono = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 toml = "1"
+toml_edit = "0.25"
+inquire = { version = "0.9", default-features = false, features = ["crossterm"] }
 directories = "6"
 rmcp = { version = "3", features = ["transport-io"] }
 schemars = "1"
