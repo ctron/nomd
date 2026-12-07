@@ -26,7 +26,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Test workspace
-        run: cargo +stable test --workspace --locked
+        # every failing test binary, not just the first
+        run: cargo +stable test --workspace --locked --no-fail-fast
 
   # The web UI (WebAssembly) in a browser, and the release binary embedding it.
   frontend:

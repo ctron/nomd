@@ -643,9 +643,12 @@ mod tests {
     #[test]
     fn command_with_config() {
         assert_eq!(shell_line(&nomd_command(None, None).unwrap()), "nomd");
-        let words =
-            nomd_command(Some("/usr/bin/nomd".into()), Some(Path::new("/etc/nomd client.toml"))).unwrap();
-        assert_eq!(words, ["/usr/bin/nomd", "--config", "/etc/nomd client.toml"]);
+        let config = Path::new("/etc/nomd client.toml");
+        let words = nomd_command(Some("/usr/bin/nomd".into()), Some(config)).unwrap();
+        // the config path is made absolute: on Windows that adds the drive
+        let absolute = std::path::absolute(config).unwrap().display().to_string();
+        assert_eq!(words, ["/usr/bin/nomd", "--config", absolute.as_str()]);
+        #[cfg(unix)]
         assert_eq!(shell_line(&words), "/usr/bin/nomd --config '/etc/nomd client.toml'");
     }
 }
