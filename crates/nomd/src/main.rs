@@ -100,30 +100,30 @@ fn agent_parser() -> impl clap::builder::TypedValueParser<Value = nomd_common::a
     clap::builder::PossibleValuesParser::new(names).map(|s| s.parse().expect("listed as possible value"))
 }
 
-fn main() -> anyhow::Result<()> {
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let rt = tokio::runtime::Runtime::new()?;
     match cli.command {
-        Command::Setup(args) => rt.block_on(cmd::setup::run(cli.config, args)),
-        Command::Serve => rt.block_on(cmd::serve::run(cli.config)),
-        Command::Service(c) => rt.block_on(c.run(cli.config)),
-        Command::Doctor => rt.block_on(cmd::repair::run(cli.config, false, false)),
-        Command::Repair { yes } => rt.block_on(cmd::repair::run(cli.config, true, yes)),
+        Command::Setup(args) => cmd::setup::run(cli.config, args).await,
+        Command::Serve => cmd::serve::run(cli.config).await,
+        Command::Service(c) => c.run(cli.config).await,
+        Command::Doctor => cmd::repair::run(cli.config, false, false).await,
+        Command::Repair { yes } => cmd::repair::run(cli.config, true, yes).await,
         Command::Config(c) => c.run(cli.config),
-        Command::User(c) => rt.block_on(c.run(cli.config)),
+        Command::User(c) => c.run(cli.config).await,
         Command::Login { server, machine, username } => {
-            rt.block_on(cmd::login::run(cli.config, server, machine, username))
+            cmd::login::run(cli.config, server, machine, username).await
         }
-        Command::Report(args) => rt.block_on(cmd::report::run(cli.config, args)),
-        Command::Hook { agent } => rt.block_on(cmd::hook::run(cli.config, agent)),
-        Command::Sessions { all } => rt.block_on(cmd::sessions::list(cli.config, all)),
+        Command::Report(args) => cmd::report::run(cli.config, args).await,
+        Command::Hook { agent } => cmd::hook::run(cli.config, agent).await,
+        Command::Sessions { all } => cmd::sessions::list(cli.config, all).await,
         Command::Agent(c) => c.run(cli.config),
-        Command::Mcp => rt.block_on(async {
+        Command::Mcp => {
             let path = client::config_path(cli.config);
             let c = client::Client::new(client::load_config(&path)?)?;
             client::mcp::serve(c).await
-        }),
-        Command::Start { card, agent, force, print } => rt.block_on(cmd::start::run(cli.config, card, agent, force, print)),
-        Command::Resume { id, print } => rt.block_on(cmd::resume::run(cli.config, id, print)),
+        }
+        Command::Start { card, agent, force, print } => cmd::start::run(cli.config, card, agent, force, print).await,
+        Command::Resume { id, print } => cmd::resume::run(cli.config, id, print).await,
     }
 }
