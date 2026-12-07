@@ -1,8 +1,8 @@
 use super::{Ctx, nodes};
 use crate::error::ApiError;
-use chrono::Utc;
 use nomd_common::api::{Change, NewRef, Ref, RefKind};
 use nomd_entity::{node, reference};
+use time::OffsetDateTime;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
     QueryOrder, Set,
@@ -76,7 +76,7 @@ pub async fn insert_card_link(
         key: Set(link.key),
         url: Set(link.url),
         title: Set(Some(title)),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(db)
@@ -125,7 +125,7 @@ pub async fn create(ctx: &Ctx<'_>, node_id: i64, new: NewRef) -> Result<Ref, Api
         key: Set(parsed.key),
         url: Set(parsed.url),
         title: Set(title),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(ctx.db)

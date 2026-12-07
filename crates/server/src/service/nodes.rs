@@ -1,6 +1,6 @@
 use super::{Ctx, desks};
 use crate::error::ApiError;
-use chrono::Utc;
+use time::OffsetDateTime;
 use nomd_common::{
     api::{
         Change, DEFAULT_NODE_H, DEFAULT_NODE_W, Edge, EdgeKind, MoveLinks, MoveNode, NewNode, Node, NodeKind, RemoteLink,
@@ -161,7 +161,7 @@ pub async fn create(ctx: &Ctx<'_>, desk_id: i64, mut new: NewNode) -> Result<Nod
         }
         _ => {}
     }
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let n = node::ActiveModel {
         desk_id: Set(desk_id),
         kind: Set(new.kind.as_str().into()),
@@ -244,7 +244,7 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateNode) -> Result<Node, Api
         am.h = Set(valid_size(v)?);
     }
     am.version = Set(current.version + 1);
-    am.updated_at = Set(Utc::now());
+    am.updated_at = Set(OffsetDateTime::now_utc());
 
     // compare-and-swap on the version we validated against
     let res = node::Entity::update_many()
@@ -298,7 +298,7 @@ pub async fn attach_session(ctx: &Ctx<'_>, card: node::Model, session_id: i64, r
     am.session_id = Set(Some(session_id));
     am.h = Set(h);
     am.version = Set(version + 1);
-    am.updated_at = Set(Utc::now());
+    am.updated_at = Set(OffsetDateTime::now_utc());
     let n = to_api(am.update(&txn).await?)?;
     txn.commit().await?;
     changes.into_iter().for_each(|c| ctx.publish(c));
@@ -435,7 +435,7 @@ async fn add_edge(
         to_node: Set(to),
         kind: Set(kind.as_str().into()),
         via_move: Set(via_move),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(db)
@@ -663,7 +663,7 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
     let mut am: node::ActiveModel = n.clone().into();
     am.desk_id = Set(target);
     am.version = Set(n.version + 1);
-    am.updated_at = Set(Utc::now());
+    am.updated_at = Set(OffsetDateTime::now_utc());
     let moved = to_api(am.update(&txn).await?)?;
     let moved_refs = super::refs::of_node(&txn, id, target).await?;
     txn.commit().await?;

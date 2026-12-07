@@ -6,7 +6,7 @@ pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
     pub session_id: i64,
-    pub ts: ChronoDateTimeUtc,
+    pub ts: TimeDateTimeWithTimeZone,
     pub kind: String,
     pub detail: Option<String>,
 }

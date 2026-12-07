@@ -11,8 +11,8 @@ pub struct Model {
     /// hex encoded SHA-256 of the token
     #[sea_orm(unique)]
     pub token_hash: String,
-    pub created_at: ChronoDateTimeUtc,
-    pub last_used_at: Option<ChronoDateTimeUtc>,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub last_used_at: Option<TimeDateTimeWithTimeZone>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

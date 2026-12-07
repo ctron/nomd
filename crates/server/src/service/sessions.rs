@@ -2,7 +2,7 @@
 
 use super::{Ctx, machines};
 use crate::error::ApiError;
-use chrono::Utc;
+use time::{OffsetDateTime, UtcOffset};
 use nomd_common::api::{
     APPROVAL_NEEDED, Change, NodeKind, Session, SessionReport, SessionState, Todo, UpdateSession,
 };
@@ -130,8 +130,8 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
 
     let start_token = r.start_token.take();
     let prompt_hash = r.prompt_hash.take();
-    let now = Utc::now();
-    let at = min(r.at.unwrap_or(now), now);
+    let now = OffsetDateTime::now_utc();
+    let at = min(r.at.unwrap_or(now), now).to_offset(UtcOffset::UTC);
     let prompt = clip_opt(r.prompt, MAX_PROMPT);
     let txn = ctx.db.begin().await?;
 
@@ -184,7 +184,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
     let current_title = existing.as_ref().and_then(|s| s.title.clone());
     // recaps carry their own time: keep the newest, whatever order they arrive in
     if let Some(recap) = clip_opt(r.recap, MAX_RECAP) {
-        let recap_at = min(r.recap_at.unwrap_or(at), now);
+        let recap_at = min(r.recap_at.unwrap_or(at), now).to_offset(UtcOffset::UTC);
         let current = existing.as_ref().and_then(|s| s.recap_at);
         if current.is_none_or(|c| recap_at > c) {
             am.recap = Set(Some(recap));
@@ -233,7 +233,7 @@ pub async fn report(ctx: &Ctx<'_>, machine_id: i64, mut r: SessionReport) -> Res
         if prompt.is_some() {
             am.last_prompt = Set(prompt.clone());
         }
-        let message_at = min(r.last_message_at.unwrap_or(at), at);
+        let message_at = min(r.last_message_at.unwrap_or(at), at).to_offset(UtcOffset::UTC);
         if let Some(m) = clip_opt(r.last_message, MAX_MESSAGE)
             && existing.as_ref().and_then(|s| s.last_message_at).is_none_or(|t| message_at >= t)
         {
@@ -329,10 +329,10 @@ pub async fn update(ctx: &Ctx<'_>, id: i64, upd: UpdateSession) -> Result<Sessio
     }
     if let Some(summary) = upd.summary {
         am.summary = Set(clip_opt(Some(summary), MAX_SUMMARY));
-        am.summary_at = Set(Some(Utc::now()));
+        am.summary_at = Set(Some(OffsetDateTime::now_utc()));
     }
     if let Some(seen) = upd.seen {
-        am.seen_at = Set(seen.then(Utc::now));
+        am.seen_at = Set(seen.then(OffsetDateTime::now_utc));
     }
     am.version = Set(version + 1);
     am.update(ctx.db).await?;
@@ -355,7 +355,7 @@ pub async fn mark_seen(ctx: &Ctx<'_>, id: i64) -> Result<(), ApiError> {
     }
     let version = s.version;
     let mut am: agent_session::ActiveModel = s.into();
-    am.seen_at = Set(Some(Utc::now()));
+    am.seen_at = Set(Some(OffsetDateTime::now_utc()));
     am.version = Set(version + 1);
     am.update(ctx.db).await?;
     ctx.publish(Change::Session(Box::new(get(ctx, id).await?)));

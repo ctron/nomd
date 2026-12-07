@@ -17,8 +17,8 @@ pub struct Model {
     /// CI of an open PR: success | pending | failure
     pub ci: Option<String>,
     pub fetch_error: Option<String>,
-    pub fetched_at: Option<ChronoDateTimeUtc>,
-    pub created_at: ChronoDateTimeUtc,
+    pub fetched_at: Option<TimeDateTimeWithTimeZone>,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

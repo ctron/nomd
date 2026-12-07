@@ -21,11 +21,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"
 humantime-serde = "1"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["serde-well-known", "macros"] }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-sea-orm = { version = "2", default-features = false, features = ["macros", "with-json", "with-chrono", "sqlx-sqlite", "runtime-tokio-rustls"] }
+sea-orm = { version = "2", default-features = false, features = ["macros", "with-json", "with-time", "sqlx-sqlite", "runtime-tokio-rustls"] }
 sea-orm-migration = { version = "2", default-features = false, features = ["sqlx-sqlite", "runtime-tokio-rustls"] }
 actix-web = "4"
 actix-session = { version = "0.12", features = ["cookie-session"] }

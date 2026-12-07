@@ -23,8 +23,8 @@ pub struct Model {
     pub last_error: Option<String>,
     /// The credentials were refused: not used until they change or a check succeeds
     pub auth_failed: bool,
-    pub checked_at: Option<ChronoDateTimeUtc>,
-    pub created_at: ChronoDateTimeUtc,
+    pub checked_at: Option<TimeDateTimeWithTimeZone>,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

@@ -15,7 +15,7 @@ pub struct Model {
     /// `nomd_common::start::prompt_hash` of the first prompt
     pub prompt_hash: Option<String>,
     pub force: bool,
-    pub created_at: ChronoDateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

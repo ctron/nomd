@@ -15,6 +15,7 @@ use rmcp::{
 use serde::Deserialize;
 use std::fmt::Write;
 use std::sync::Arc;
+use time::macros::format_description;
 
 type ToolResult = Result<String, String>;
 
@@ -279,7 +280,7 @@ impl NomdMcp {
             }
         }
         if let Some(l) = s.last_state() {
-            let at = l.at.map(|t| t.format(" (%Y-%m-%d %H:%M UTC)").to_string()).unwrap_or_default();
+            let at = l.at.and_then(|t| t.to_offset(time::UtcOffset::UTC).format(format_description!(" ([year]-[month]-[day] [hour]:[minute] UTC)")).ok()).unwrap_or_default();
             let _ = writeln!(out, "{}{at}: {}", l.label, l.text);
         }
         if let Some(summary) = &s.summary {
@@ -366,10 +367,10 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{Duration, Utc};
+    use time::{Duration, OffsetDateTime};
 
     fn session(id: i64, agent: &str, ext: &str, cwd: &str, minutes_ago: i64) -> Session {
-        let at = Utc::now() - Duration::minutes(minutes_ago);
+        let at = (OffsetDateTime::now_utc() - Duration::minutes(minutes_ago)).format(&time::format_description::well_known::Rfc3339).unwrap();
         serde_json::from_value(serde_json::json!({
             "id": id, "machine_id": 1, "machine": "laptop", "agent": agent, "external_id": ext,
             "cwd": cwd, "git_repo": null, "git_branch": null, "title": null, "summary": null,

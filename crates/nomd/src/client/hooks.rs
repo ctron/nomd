@@ -1,10 +1,11 @@
 //! Mapping the hook payloads of coding agents to session reports.
 
-use chrono::{DateTime, Utc};
 use nomd_common::api::{APPROVAL_NEEDED, SessionReport, SessionState, Todo, TodoStatus};
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
 
 /// Options that affect what is reported.
 pub struct HookOptions {
@@ -20,7 +21,7 @@ pub trait AgentAdapter {
     fn parse(&self, payload: &Value, opts: &HookOptions) -> Option<SessionReport>;
     /// The agent's latest own recap of the session ("last known state"),
     /// with the time it was written.
-    fn recap(&self, _payload: &Value) -> Option<(String, DateTime<Utc>)> {
+    fn recap(&self, _payload: &Value) -> Option<(String, OffsetDateTime)> {
         None
     }
     /// What the agent expects on stdout for this payload, if anything.
@@ -152,7 +153,7 @@ impl AgentAdapter for ClaudeCode {
 
     /// Claude Code writes its recap ("while you were away") into the
     /// transcript as a `system` entry with subtype `away_summary`.
-    fn recap(&self, v: &Value) -> Option<(String, DateTime<Utc>)> {
+    fn recap(&self, v: &Value) -> Option<(String, OffsetDateTime)> {
         claude_recap(Path::new(&str_field(v, "transcript_path")?))
     }
 }
@@ -319,13 +320,18 @@ fn transcript_tail(path: &Path) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+/// An RFC 3339 timestamp, in UTC.
+fn parse_rfc3339(s: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(s, &Rfc3339).ok().map(|t| t.to_offset(UtcOffset::UTC))
+}
+
 /// The latest user-visible assistant message from a native hook's transcript.
-pub fn last_assistant_message(agent: &str, payload: &Value) -> Option<(String, DateTime<Utc>)> {
+pub fn last_assistant_message(agent: &str, payload: &Value) -> Option<(String, OffsetDateTime)> {
     let buf = transcript_tail(Path::new(payload.get("transcript_path")?.as_str()?))?;
     transcript_message(agent, &String::from_utf8_lossy(&buf))
 }
 
-fn transcript_message(agent: &str, text: &str) -> Option<(String, DateTime<Utc>)> {
+fn transcript_message(agent: &str, text: &str) -> Option<(String, OffsetDateTime)> {
     text.lines().rev().filter(|line| line.contains("\"assistant\"")).find_map(|line| {
         let entry: Value = serde_json::from_str(line).ok()?;
         let (message, text_type) = match (agent, entry.get("type")?.as_str()?) {
@@ -339,13 +345,13 @@ fn transcript_message(agent: &str, text: &str) -> Option<(String, DateTime<Utc>)
         let text = message.get("content")?.as_array()?.iter().filter_map(|block| {
             if block.get("type")?.as_str()? == text_type { block.get("text")?.as_str() } else { None }
         }).filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join("\n");
-        let at = entry.get("timestamp")?.as_str()?.parse().ok()?;
+        let at = entry.get("timestamp")?.as_str().and_then(parse_rfc3339)?;
         (!text.is_empty()).then_some((text, at))
     })
 }
 
 /// The latest `away_summary` in the tail of a Claude Code transcript.
-pub fn claude_recap(path: &Path) -> Option<(String, DateTime<Utc>)> {
+pub fn claude_recap(path: &Path) -> Option<(String, OffsetDateTime)> {
     let buf = transcript_tail(path)?;
     let text = String::from_utf8_lossy(&buf);
     text.lines().rev().filter(|l| l.contains("away_summary")).find_map(|line| {
@@ -354,7 +360,7 @@ pub fn claude_recap(path: &Path) -> Option<(String, DateTime<Utc>)> {
             return None;
         }
         let content = str_field(&e, "content")?.trim().to_string();
-        let at = str_field(&e, "timestamp")?.parse().ok()?;
+        let at = parse_rfc3339(&str_field(&e, "timestamp")?)?;
         (!content.is_empty()).then_some((content, at))
     })
 }
@@ -384,7 +390,7 @@ mod tests {
         ];
         for (agent, lines) in [("codex", codex.as_slice()), ("claude", claude.as_slice())] {
             let transcript = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
-            assert_eq!(transcript_message(agent, &transcript), Some(("Checking the tests.".into(), at.parse().unwrap())));
+            assert_eq!(transcript_message(agent, &transcript), Some(("Checking the tests.".into(), parse_rfc3339(at).unwrap())));
         }
     }
 
@@ -551,7 +557,7 @@ mod tests {
         std::fs::write(&path, lines.join("\n")).unwrap();
         let (text, at) = claude_recap(&path).unwrap();
         assert_eq!(text, "Building nomd; next: adapters.");
-        assert_eq!(at.to_rfc3339(), "2026-12-02T15:16:37.207+00:00");
+        assert_eq!(at.format(&Rfc3339).unwrap(), "2026-12-02T15:16:37.207Z");
         let payload = json!({"transcript_path": path});
         assert_eq!(ClaudeCode.recap(&payload).unwrap().0, text);
 

@@ -1,6 +1,6 @@
 use super::{Ctx, desks, nodes};
 use crate::error::ApiError;
-use chrono::Utc;
+use time::OffsetDateTime;
 use nomd_common::{
     api::{Change, Edge, EdgeKind, NewEdge},
     desk::creates_cycle,
@@ -62,7 +62,7 @@ pub async fn create(ctx: &Ctx<'_>, desk_id: i64, new: NewEdge) -> Result<Edge, A
         from_node: Set(new.from),
         to_node: Set(new.to),
         kind: Set(new.kind.as_str().into()),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(&txn)

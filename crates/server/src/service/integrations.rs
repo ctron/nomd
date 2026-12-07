@@ -4,7 +4,7 @@
 use super::{Ctx, desks, nodes, ref_sync};
 use crate::error::ApiError;
 use crate::integrations::{self, FetchError, Integrations, Item};
-use chrono::Utc;
+use time::OffsetDateTime;
 use nomd_common::api::{
     Change, DEFAULT_NODE_H, DEFAULT_NODE_W, DeskName, ImportItem, ImportRequest, Integration, IntegrationAuth,
     IntegrationKind, Imported, NewIntegration, NewNode, NodeStatus, RefKind, RefStatus, UpdateIntegration,
@@ -131,7 +131,7 @@ pub async fn create(ctx: &Ctx<'_>, ints: &Integrations, new: NewIntegration) -> 
         username: Set(username),
         secret: Set(secret.map(|s| ints.secrets.encrypt(&s))),
         auth_failed: Set(false),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(ctx.db)
@@ -190,7 +190,7 @@ async fn run_check(ctx: &Ctx<'_>, ints: &Integrations, m: integration::Model) ->
         Err(e) => Err(e),
     };
     let mut am = m.into_active_model();
-    am.checked_at = Set(Some(Utc::now()));
+    am.checked_at = Set(Some(OffsetDateTime::now_utc()));
     match result {
         Ok(account) => {
             am.account = Set(Some(account));
@@ -319,7 +319,7 @@ pub async fn import(ctx: &Ctx<'_>, ints: &Integrations, desk_id: i64, req: Impor
             kind: Set(item.ref_kind.as_str().into()),
             key: Set(item.key.clone()),
             url: Set(item.url.clone()),
-            created_at: Set(Utc::now()),
+            created_at: Set(OffsetDateTime::now_utc()),
             ..Default::default()
         };
         let r = super::refs::to_api(ref_sync::apply(r, Ok(&item)).insert(ctx.db).await?, desk_id)?;

@@ -1,7 +1,7 @@
 //! Small UI helpers.
 
-use chrono::{DateTime, Utc};
 use leptos::prelude::*;
+use time::OffsetDateTime;
 
 /// Current time in ms, updated every 30 seconds (for "5m ago" labels).
 pub fn now_signal() -> ReadSignal<f64> {
@@ -19,8 +19,8 @@ pub fn now_signal() -> ReadSignal<f64> {
     now
 }
 
-pub fn ago(t: DateTime<Utc>, now_ms: f64) -> String {
-    let s = ((now_ms - t.timestamp_millis() as f64) / 1000.0).max(0.0) as i64;
+pub fn ago(t: OffsetDateTime, now_ms: f64) -> String {
+    let s = ((now_ms - (t.unix_timestamp_nanos() / 1_000_000) as f64) / 1000.0).max(0.0) as i64;
     match s {
         0..60 => "just now".into(),
         60..3600 => format!("{}m ago", s / 60),

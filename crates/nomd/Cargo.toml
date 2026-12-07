@@ -24,11 +24,11 @@ rpassword = { workspace = true }
 reqwest = { version = "0.13", features = ["json"] }
 gethostname = "1"
 serde_json = { workspace = true, features = ["preserve_order"] }
-chrono = { workspace = true, features = ["serde"] }
+time = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 toml = "1"
 toml_edit = "0.25"
 inquire = { version = "0.9", default-features = false, features = ["crossterm"] }
 directories = "6"
-rmcp = { version = "3", features = ["transport-io"] }
+rmcp = { version = "3", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
 schemars = "1"

@@ -1,8 +1,8 @@
 use super::Ctx;
 use crate::error::ApiError;
-use chrono::Utc;
 use nomd_common::api::Machine;
 use nomd_entity::{agent_session, machine};
+use time::OffsetDateTime;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
 };
@@ -59,7 +59,7 @@ pub async fn get_or_create(
         user_id: Set(user_id),
         name: Set(name),
         hostname: Set(hostname.map(|h| h.chars().take(255).collect())),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(db)
@@ -71,8 +71,8 @@ pub async fn touch(db: &impl ConnectionTrait, id: i64) -> Result<(), ApiError> {
     let Some(m) = machine::Entity::find_by_id(id).one(db).await? else {
         return Ok(());
     };
-    let now = Utc::now();
-    if m.last_seen_at.is_none_or(|t| now - t > chrono::Duration::minutes(1)) {
+    let now = OffsetDateTime::now_utc();
+    if m.last_seen_at.is_none_or(|t| now - t > time::Duration::minutes(1)) {
         let mut am: machine::ActiveModel = m.into();
         am.last_seen_at = Set(Some(now));
         am.update(db).await?;

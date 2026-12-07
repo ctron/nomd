@@ -6,7 +6,6 @@ pub mod github;
 pub mod jira;
 pub mod secrets;
 
-use chrono::{DateTime, Utc};
 use nomd_common::api::{CiStatus, IntegrationAuth, IntegrationKind, NodeKind, RefKind, RefStatus};
 use nomd_common::config::IntegrationsSection;
 use nomd_entity::integration;
@@ -16,6 +15,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
+use time::OffsetDateTime;
+use time::macros::format_description;
 
 /// Most results of one search.
 pub const SEARCH_LIMIT: usize = 50;
@@ -27,7 +28,7 @@ pub struct Integrations {
     pub refresh: Duration,
     /// Rate limited until (per connection; anonymous ones share the limit of
     /// the server's address)
-    limits: Mutex<HashMap<String, DateTime<Utc>>>,
+    limits: Mutex<HashMap<String, OffsetDateTime>>,
 }
 
 impl Integrations {
@@ -82,7 +83,7 @@ pub enum FetchError {
     /// Anonymous, and not public (or not there)
     NotVisible,
     NotFound,
-    RateLimited(DateTime<Utc>),
+    RateLimited(OffsetDateTime),
     /// Network, unexpected answers, ...
     Other(String),
 }
@@ -93,7 +94,7 @@ impl std::fmt::Display for FetchError {
             Self::Auth(m) => write!(f, "credentials refused: {m}"),
             Self::NotVisible => f.write_str("not found or not visible without a token"),
             Self::NotFound => f.write_str("not found (or no access)"),
-            Self::RateLimited(until) => write!(f, "rate limited until {}", until.format("%H:%M UTC")),
+            Self::RateLimited(until) => write!(f, "rate limited until {}", until.format(format_description!("[hour]:[minute] UTC")).map_err(|_| std::fmt::Error)?),
             Self::Other(m) => f.write_str(m),
         }
     }
@@ -147,7 +148,7 @@ impl Conn<'_> {
     async fn send(&self, req: RequestBuilder) -> Result<Value, FetchError> {
         let key = self.limit_key();
         if let Some(until) = self.owner.limits.lock().unwrap().get(&key).copied()
-            && until > Utc::now()
+            && until > OffsetDateTime::now_utc()
         {
             return Err(FetchError::RateLimited(until));
         }
@@ -252,24 +253,24 @@ fn error_message(v: &Value) -> Option<String> {
 
 /// GitHub: 403/429 with no requests left (until `x-ratelimit-reset`); both:
 /// 429 with `retry-after` seconds.
-fn rate_limited(resp: &Response) -> Option<DateTime<Utc>> {
+fn rate_limited(resp: &Response) -> Option<OffsetDateTime> {
     let status = resp.status();
     if status != StatusCode::FORBIDDEN && status != StatusCode::TOO_MANY_REQUESTS {
         return None;
     }
     let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok());
     if let Some(secs) = header("retry-after").and_then(|v| v.parse::<i64>().ok()) {
-        return Some(Utc::now() + chrono::Duration::seconds(secs.clamp(1, 3600)));
+        return Some(OffsetDateTime::now_utc() + time::Duration::seconds(secs.clamp(1, 3600)));
     }
     if header("x-ratelimit-remaining") == Some("0") {
         let reset = header("x-ratelimit-reset").and_then(|v| v.parse::<i64>().ok());
         return Some(
             reset
-                .and_then(|r| DateTime::from_timestamp(r, 0))
-                .unwrap_or_else(|| Utc::now() + chrono::Duration::minutes(1)),
+                .and_then(|r| OffsetDateTime::from_unix_timestamp(r).ok())
+                .unwrap_or_else(|| OffsetDateTime::now_utc() + time::Duration::minutes(1)),
         );
     }
-    (status == StatusCode::TOO_MANY_REQUESTS).then(|| Utc::now() + chrono::Duration::minutes(1))
+    (status == StatusCode::TOO_MANY_REQUESTS).then(|| OffsetDateTime::now_utc() + time::Duration::minutes(1))
 }
 
 /// The JSON string at a path, e.g. `str_at(v, &["fields", "status", "name"])`.

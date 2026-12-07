@@ -543,12 +543,12 @@ fn card_preview_follows_the_session_state() {
     s.summary = Some("Ready for review".into());
     assert_eq!(session_preview(&s), [Some(("Handoff", "Ready for review")), None, None]);
 
-    s.summary_at = Some(at.parse().unwrap());
-    s.last_message_at = Some("2025-12-31T23:59:59Z".parse().unwrap());
+    s.summary_at = Some(ts(at));
+    s.last_message_at = Some(ts("2025-12-31T23:59:59Z"));
     assert_eq!(session_preview(&s), [Some(("Handoff", "Ready for review")), None, None]);
 
     s.last_message = Some("Review is complete".into());
-    s.last_message_at = Some("2026-01-01T00:00:01Z".parse().unwrap());
+    s.last_message_at = Some(ts("2026-01-01T00:00:01Z"));
     assert_eq!(session_preview(&s), [Some(("Last message", "Review is complete")), None, None]);
 }
 
@@ -760,4 +760,9 @@ fn SessionSummary(state: DeskState, session_id: i64) -> impl IntoView {
             }
         }
     }
+}
+
+#[cfg(test)]
+fn ts(s: &str) -> time::OffsetDateTime {
+    time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).unwrap()
 }

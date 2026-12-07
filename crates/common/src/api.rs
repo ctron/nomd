@@ -1,7 +1,7 @@
 //! JSON request/response bodies of the REST API.
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LoginRequest {
@@ -404,8 +404,8 @@ pub struct Ref {
     /// Why the last fetch failed (no connection for the host, not visible, ...)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetch_error: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fetched_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub fetched_at: Option<OffsetDateTime>,
 }
 
 impl RefKind {
@@ -468,8 +468,8 @@ pub struct Integration {
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checked_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<OffsetDateTime>,
     /// The search the import starts with, if there is a sensible one
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_query: Option<String>,
@@ -565,7 +565,8 @@ pub struct Machine {
     pub id: i64,
     pub name: String,
     pub hostname: Option<String>,
-    pub last_seen_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub last_seen_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -573,8 +574,10 @@ pub struct ApiToken {
     pub id: i64,
     pub name: String,
     pub machine_id: Option<i64>,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub last_used_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -663,32 +666,34 @@ pub struct Session {
     pub title: Option<String>,
     pub summary: Option<String>,
     /// When the handoff was last saved or cleared.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub summary_at: Option<OffsetDateTime>,
     pub last_prompt: Option<String>,
     /// What the agent is doing or asking about in its current state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,
     pub state: SessionState,
     pub resume_cmd: Option<String>,
-    pub started_at: DateTime<Utc>,
-    pub last_activity_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_activity_at: OffsetDateTime,
     pub todos: Vec<Todo>,
     /// Last known state: the agent's own recap of the session (e.g. Claude
     /// Code's "recap" shown when returning to a session)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recap_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub recap_at: Option<OffsetDateTime>,
     /// The agent's latest message
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_message_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub last_message_at: Option<OffsetDateTime>,
     /// When the user dealt with the session (placed it on a desk or ticked it
     /// off); unseen sessions are listed in the desks' session inbox
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seen_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub seen_at: Option<OffsetDateTime>,
     pub version: i64,
 }
 
@@ -698,7 +703,7 @@ pub struct LastState<'a> {
     /// "Last known state" or "Last message"
     pub label: &'static str,
     pub text: &'a str,
-    pub at: Option<DateTime<Utc>>,
+    pub at: Option<OffsetDateTime>,
 }
 
 impl Session {
@@ -758,21 +763,21 @@ pub struct SessionReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap: Option<String>,
     /// When the recap was written (default: the time of the report)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recap_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub recap_at: Option<OffsetDateTime>,
     /// The agent's latest message, dated by `last_message_at` or `at`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_message_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub last_message_at: Option<OffsetDateTime>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_cmd: Option<String>,
     /// Name of the reported event, for the activity log (e.g. `prompt`, `stop`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
     /// When it happened (reports may be delivered late from the offline queue)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub at: Option<OffsetDateTime>,
     /// From `nomd start` (env `NOMD_START`): ties the session to its card
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_token: Option<String>,

@@ -189,7 +189,7 @@ async fn matched_by_the_first_prompt() {
     let t: StartTicket = json_of!(app, post, &laptop, format!("/api/nodes/{}/start", late.id), json!({"agent": "codex"}));
     let start = card_start::Entity::find().filter(card_start::Column::NodeId.eq(late.id)).one(&db).await.unwrap().unwrap();
     let mut am = start.into_active_model();
-    am.created_at = Set(chrono::Utc::now() - chrono::Duration::minutes(11));
+    am.created_at = Set(time::OffsetDateTime::now_utc() - time::Duration::minutes(11));
     am.update(&db).await.unwrap();
     let _: Session = json_of!(app, post, &laptop, "/api/sessions/report", report("s-3", &nomd_common::start::prompt_hash(&t.prompt)));
     let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", late.id), json!({}));

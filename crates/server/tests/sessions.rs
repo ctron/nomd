@@ -1,10 +1,10 @@
 mod common;
 
 use actix_web::{App, http::StatusCode, test};
-use chrono::{Duration, Utc};
 use nomd_common::api::*;
 use nomd_server::configure;
 use serde_json::json;
+use time::{Duration, OffsetDateTime};
 
 macro_rules! app {
     ($state:expr) => {
@@ -65,9 +65,9 @@ async fn machine_login_and_reports() {
     assert_eq!(s2.title, s.title, "later prompts do not rename the session");
 
     // a late report from the offline queue does not override newer state
-    let late = Utc::now() - Duration::minutes(10);
+    let late = OffsetDateTime::now_utc() - Duration::minutes(10);
     let req = test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
-        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "ended", "todos": [], "at": late}))
+        .set_json(json!({"agent": "claude", "external_id": "abc", "state": "ended", "todos": [], "at": rfc3339(late)}))
         .to_request();
     let s3: Session = test::call_and_read_body_json(&app, req).await;
     assert_eq!(s3.state, SessionState::Active);
@@ -112,10 +112,10 @@ async fn machine_login_and_reports() {
     // without a recap it is what the session shows once the agent stopped
     let msg = |text: &str, at| {
         test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
-            .set_json(json!({"agent": "claude", "external_id": "abc", "state": "idle", "event": "stop", "last_message": text, "at": at}))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "state": "idle", "event": "stop", "last_message": text, "at": rfc3339(at)}))
             .to_request()
     };
-    let m: Session = test::call_and_read_body_json(&app, msg("Done: the schema.", Utc::now())).await;
+    let m: Session = test::call_and_read_body_json(&app, msg("Done: the schema.", OffsetDateTime::now_utc())).await;
     assert_eq!(m.last_message.as_deref(), Some("Done: the schema."));
     assert!(m.last_message_at.is_some());
     let last = m.last_state().unwrap();
@@ -130,10 +130,10 @@ async fn machine_login_and_reports() {
 
     let active = |text, written_at| {
         test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
-            .set_json(json!({"agent": "claude", "external_id": "abc", "state": "active", "last_message": text, "last_message_at": written_at}))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "state": "active", "last_message": text, "last_message_at": rfc3339(written_at)}))
             .to_request()
     };
-    let written_at = Utc::now();
+    let written_at = OffsetDateTime::now_utc();
     let m: Session = test::call_and_read_body_json(&app, active("Checking the API.", written_at)).await;
     assert_eq!(m.last_message_at, Some(written_at));
     let m: Session = test::call_and_read_body_json(&app, active("An old transcript entry", late)).await;
@@ -141,7 +141,7 @@ async fn machine_login_and_reports() {
 
     let report_summary = |text, at| {
         test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
-            .set_json(json!({"agent": "claude", "external_id": "abc", "summary": text, "event": "summary", "at": at}))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "summary": text, "event": "summary", "at": rfc3339(at)}))
             .to_request()
     };
     let summary_at = written_at - Duration::seconds(1);
@@ -154,10 +154,10 @@ async fn machine_login_and_reports() {
     assert_eq!(s.summary_at, Some(summary_at));
 
     // recaps: the newest one wins, a repeated or older one changes nothing
-    let t1 = Utc::now() - Duration::minutes(5);
+    let t1 = OffsetDateTime::now_utc() - Duration::minutes(5);
     let recap = |text: &str, at| {
         test::TestRequest::post().uri("/api/sessions/report").insert_header(auth(&token))
-            .set_json(json!({"agent": "claude", "external_id": "abc", "recap": text, "recap_at": at}))
+            .set_json(json!({"agent": "claude", "external_id": "abc", "recap": text, "recap_at": rfc3339(at)}))
             .to_request()
     };
     let r: Session = test::call_and_read_body_json(&app, recap("Schema done; next: the API.", t1)).await;
@@ -165,7 +165,7 @@ async fn machine_login_and_reports() {
     assert_eq!(r.recap_at, Some(t1));
     let r: Session = test::call_and_read_body_json(&app, recap("An older recap", t1 - Duration::minutes(1))).await;
     assert_eq!(r.recap.as_deref(), Some("Schema done; next: the API."));
-    let r: Session = test::call_and_read_body_json(&app, recap("API done.", Utc::now())).await;
+    let r: Session = test::call_and_read_body_json(&app, recap("API done.", OffsetDateTime::now_utc())).await;
     assert_eq!(r.recap.as_deref(), Some("API done."));
     assert_eq!(r.last_state().map(|l| l.label), Some("Last known state"), "a recap wins over the last message");
     // reports without a recap keep it
@@ -280,4 +280,8 @@ async fn session_nodes() {
     let n2: Node = test::call_and_read_body_json(&app, req).await;
     assert_eq!((n2.kind, n2.session_id), (NodeKind::Task, None));
     assert!(n2.version > n.version);
+}
+
+fn rfc3339(t: OffsetDateTime) -> String {
+    t.format(&time::format_description::well_known::Rfc3339).unwrap()
 }

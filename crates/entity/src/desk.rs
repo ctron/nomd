@@ -11,7 +11,7 @@ pub struct Model {
     pub hide_done: bool,
     pub show_hidden: bool,
     pub pinned: bool,
-    pub created_at: ChronoDateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

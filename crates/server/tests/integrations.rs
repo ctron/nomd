@@ -3,13 +3,13 @@
 mod common;
 
 use actix_web::{App, HttpRequest, HttpResponse, HttpServer, http::StatusCode, test, web};
-use chrono::Utc;
 use nomd_common::api::*;
 use nomd_server::{configure, service};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use time::OffsetDateTime;
 
 macro_rules! app {
     ($state:expr) => {
@@ -88,7 +88,7 @@ async fn mock(req: HttpRequest, body: web::Bytes, m: web::Data<Shared>) -> HttpR
     match segs.as_slice() {
         ["gh", ..] if m.rate_limited => HttpResponse::Forbidden()
             .insert_header(("x-ratelimit-remaining", "0"))
-            .insert_header(("x-ratelimit-reset", (Utc::now().timestamp() + 3600).to_string()))
+            .insert_header(("x-ratelimit-reset", (OffsetDateTime::now_utc().unix_timestamp() + 3600).to_string()))
             .json(json!({"message": "API rate limit exceeded"})),
         ["gh", "user"] => HttpResponse::Ok().json(json!({"login": "alice-gh"})),
         ["gh", "rate_limit"] => HttpResponse::Ok().json(json!({"resources": {"core": {"remaining": 59}}})),
@@ -280,13 +280,13 @@ async fn fetching_referenced_issues() {
 
     // the background refresh: open cards after the interval, done cards daily
     settle().await;
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     assert_eq!(service::ref_sync::refresh_stale(&state, now).await.unwrap(), 0, "all fresh");
     let _: Node = json_of!(app, patch, &ta, format!("/api/nodes/{}", card.id), json!({"status": "done", "version": card.version}));
-    let later = now + chrono::Duration::minutes(16);
+    let later = now + time::Duration::minutes(16);
     // the two imported cards (inbox; one of them is "doing"); the done card's five wait
     assert_eq!(service::ref_sync::refresh_stale(&state, later).await.unwrap(), 2);
-    assert_eq!(service::ref_sync::refresh_stale(&state, now + chrono::Duration::hours(25)).await.unwrap(), 7);
+    assert_eq!(service::ref_sync::refresh_stale(&state, now + time::Duration::hours(25)).await.unwrap(), 7);
 }
 
 #[actix_web::test]
@@ -328,13 +328,13 @@ async fn ci_of_open_prs() {
 
     // running CI is refreshed after a minute, the others after the interval
     settle().await;
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     assert_eq!(service::ref_sync::refresh_stale(&state, now).await.unwrap(), 0, "all fresh");
     m.lock().unwrap().checks.get_mut("o-r-4").unwrap().0 = runs("completed", json!("timed_out"));
-    assert_eq!(service::ref_sync::refresh_stale(&state, now + chrono::Duration::minutes(2)).await.unwrap(), 1);
+    assert_eq!(service::ref_sync::refresh_stale(&state, now + time::Duration::minutes(2)).await.unwrap(), 1);
     let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", desk.id), json!(null));
     assert_eq!(snap.refs.iter().find(|r| r.key == "o/r#4").unwrap().ci, Some(CiStatus::Failure));
-    assert_eq!(service::ref_sync::refresh_stale(&state, now + chrono::Duration::minutes(4)).await.unwrap(), 0, "failed: settled");
+    assert_eq!(service::ref_sync::refresh_stale(&state, now + time::Duration::minutes(4)).await.unwrap(), 0, "failed: settled");
 }
 
 #[actix_web::test]

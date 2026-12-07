@@ -1,9 +1,10 @@
 use crate::client::{self, Client};
 use nomd_common::api::{Session, SessionState};
 use std::path::PathBuf;
+use time::OffsetDateTime;
 
-pub fn ago(t: chrono::DateTime<chrono::Utc>) -> String {
-    let s = (chrono::Utc::now() - t).num_seconds().max(0);
+pub fn ago(t: OffsetDateTime) -> String {
+    let s = (OffsetDateTime::now_utc() - t).whole_seconds().max(0);
     match s {
         0..60 => "just now".into(),
         60..3600 => format!("{}m ago", s / 60),

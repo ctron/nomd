@@ -4,7 +4,7 @@
 
 use super::{Ctx, desks, nodes, sessions};
 use crate::error::ApiError;
-use chrono::{Duration, Utc};
+use time::{Duration, OffsetDateTime};
 use nomd_common::{
     api::{Change, EdgeKind, NewStart, NodeStatus, StartTicket},
     start::{self, Dependency},
@@ -43,7 +43,7 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
     if new.session_id.as_deref().is_some_and(|s| !valid_session_id(s)) {
         return Err(ApiError::BadRequest("the session id must be a UUID".into()));
     }
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     if !new.force {
         if let Some(sid) = card.session_id {
             let s = sessions::get(ctx, sid).await?;
@@ -53,7 +53,7 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
                 s.agent,
                 s.machine,
                 s.state,
-                ago((now - s.last_activity_at).num_seconds()),
+                ago((now - s.last_activity_at).whole_seconds()),
             )));
         }
         let pending = card_start::Entity::find()
@@ -65,7 +65,7 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
             return Err(ApiError::Conflict(format!(
                 "a session for card #{node_id} was started {} and has not reported yet; \
                  if it did not come up, start again with --force.",
-                ago((now - p.created_at).num_seconds()),
+                ago((now - p.created_at).whole_seconds()),
             )));
         }
     }
@@ -157,7 +157,7 @@ pub async fn claim(
         by = by.add(
             same_agent()
                 .add(card_start::Column::PromptHash.eq(h))
-                .add(card_start::Column::CreatedAt.gt(Utc::now() - Duration::seconds(BY_PROMPT))),
+                .add(card_start::Column::CreatedAt.gt(OffsetDateTime::now_utc() - Duration::seconds(BY_PROMPT))),
         );
     }
     let Some(start) = card_start::Entity::find().filter(by).one(ctx.db).await? else {

@@ -6,19 +6,19 @@ use crate::AppState;
 use crate::error::ApiError;
 use crate::integrations::{FetchError, Item, github};
 use actix_web::web;
-use chrono::{DateTime, Utc};
 use nomd_common::api::{Change, CiStatus, IntegrationKind, NodeStatus, Ref, RefKind};
 use nomd_common::refs::ParsedRef;
 use nomd_entity::{desk, integration, node, reference};
 use sea_orm::{ActiveModelTrait, ColumnTrait, Condition, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
+use time::OffsetDateTime;
 
 /// References of done cards are refreshed this often.
-const DONE_REFRESH: chrono::Duration = chrono::Duration::days(1);
+const DONE_REFRESH: time::Duration = time::Duration::days(1);
 /// Open PRs whose CI is still running are refreshed this often (or the
 /// refresh interval, if shorter).
-const CI_PENDING_REFRESH: chrono::Duration = chrono::Duration::minutes(1);
+const CI_PENDING_REFRESH: time::Duration = time::Duration::minutes(1);
 /// At most this many references per background round.
 const BATCH: u64 = 200;
 
@@ -80,7 +80,7 @@ pub fn apply(mut am: reference::ActiveModel, result: Result<&Item, String>) -> r
         }
         Err(e) => am.fetch_error = Set(Some(e.chars().take(300).collect())),
     }
-    am.fetched_at = Set(Some(Utc::now()));
+    am.fetched_at = Set(Some(OffsetDateTime::now_utc()));
     am
 }
 
@@ -102,7 +102,7 @@ pub async fn refresh(state: &AppState, user_id: i64, list: Vec<(reference::Model
             // (adding one fetches all of the user's references)
             let mut am = r.into_active_model();
             am.fetch_error = Set(None);
-            am.fetched_at = Set(Some(Utc::now()));
+            am.fetched_at = Set(Some(OffsetDateTime::now_utc()));
             out.push(refs::to_api(am.update(&state.db).await?, desk_id)?);
             continue;
         };
@@ -210,8 +210,8 @@ pub fn spawn(state: web::Data<AppState>, user_id: i64, ids: Option<Vec<i64>>) {
 /// References not fetched for a while: of open cards after the refresh
 /// interval (PRs with CI running after a minute), of done cards after a day.
 /// Returns how many were fetched.
-pub async fn refresh_stale(state: &AppState, now: DateTime<Utc>) -> Result<usize, ApiError> {
-    let interval = chrono::Duration::from_std(state.integrations.refresh).unwrap_or(chrono::Duration::minutes(15));
+pub async fn refresh_stale(state: &AppState, now: OffsetDateTime) -> Result<usize, ApiError> {
+    let interval = time::Duration::try_from(state.integrations.refresh).unwrap_or(time::Duration::minutes(15));
     let open_before = now - interval;
     let pending_before = now - interval.min(CI_PENDING_REFRESH);
     let stale = reference::Entity::find()
@@ -268,7 +268,7 @@ pub fn start_loop(state: web::Data<AppState>) {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
-            match refresh_stale(&state, Utc::now()).await {
+            match refresh_stale(&state, OffsetDateTime::now_utc()).await {
                 Ok(0) => {}
                 Ok(n) => tracing::debug!(n, "refreshed references"),
                 Err(e) => tracing::warn!("refreshing references: {e:#}"),
@@ -297,7 +297,7 @@ mod tests {
             last_error: None,
             auth_failed: false,
             checked_at: None,
-            created_at: Utc::now(),
+            created_at: OffsetDateTime::now_utc(),
         }
     }
 

@@ -8,8 +8,8 @@ pub struct Model {
     pub user_id: i64,
     pub name: String,
     pub hostname: Option<String>,
-    pub created_at: ChronoDateTimeUtc,
-    pub last_seen_at: Option<ChronoDateTimeUtc>,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub last_seen_at: Option<TimeDateTimeWithTimeZone>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

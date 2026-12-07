@@ -5,6 +5,8 @@ use super::{Client, SendError};
 use anyhow::Context;
 use nomd_common::api::SessionReport;
 use std::path::PathBuf;
+use time::OffsetDateTime;
+use time::macros::format_description;
 
 /// At most this many queued reports are sent per call, to keep hooks fast.
 const FLUSH_BATCH: usize = 25;
@@ -22,10 +24,10 @@ pub fn dir(client: &Client) -> PathBuf {
 pub fn store(client: &Client, report: &SessionReport) -> anyhow::Result<PathBuf> {
     let dir = dir(client);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let now = chrono::Utc::now();
+    let now = OffsetDateTime::now_utc();
     let name = format!(
         "{}-{}.json",
-        now.format("%Y%m%dT%H%M%S%.6f"),
+        now.format(format_description!("[year][month][day]T[hour][minute][second].[subsecond digits:6]"))?,
         std::process::id()
     );
     let path = dir.join(name);
@@ -59,7 +61,7 @@ pub async fn flush(client: &Client) -> anyhow::Result<usize> {
         };
         let too_old = report
             .at
-            .is_some_and(|at| chrono::Utc::now() - at > chrono::Duration::days(MAX_AGE_DAYS));
+            .is_some_and(|at| OffsetDateTime::now_utc() - at > time::Duration::days(MAX_AGE_DAYS));
         if !too_old {
             match client.report(&report).await {
                 Ok(_) => sent += 1,
@@ -74,7 +76,7 @@ pub async fn flush(client: &Client) -> anyhow::Result<usize> {
 
 /// Deliver a report now, or queue it. Never fails because of the server.
 pub async fn deliver(client: &Client, mut report: SessionReport) -> anyhow::Result<()> {
-    report.at.get_or_insert_with(chrono::Utc::now);
+    report.at.get_or_insert_with(OffsetDateTime::now_utc);
     // Let answers clear the waiting state even if the offline queue is long.
     // The server timestamps state updates, so older reports cannot restore it.
     let urgent = matches!(report.event.as_deref(), Some("answered" | "prompt" | "tool_finished"));

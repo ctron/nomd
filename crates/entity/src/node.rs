@@ -19,8 +19,8 @@ pub struct Model {
     pub target_desk_id: Option<i64>,
     pub version: i64,
     pub hidden: bool,
-    pub created_at: ChronoDateTimeUtc,
-    pub updated_at: ChronoDateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
+    pub updated_at: TimeDateTimeWithTimeZone,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

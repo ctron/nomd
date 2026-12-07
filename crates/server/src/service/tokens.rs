@@ -1,10 +1,10 @@
 //! Personal API tokens (`nomd_<hex>`), stored as SHA-256 hashes.
 
-use chrono::Utc;
 use nomd_entity::api_token;
 use rand::RngCore;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
 
 pub const PREFIX: &str = "nomd_";
 
@@ -31,7 +31,7 @@ pub async fn create(
         machine_id: Set(machine_id),
         name: Set(name.to_string()),
         token_hash: Set(hash(&token)),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(db)
@@ -53,8 +53,8 @@ pub async fn lookup(db: &impl ConnectionTrait, token: &str) -> anyhow::Result<Op
     };
 
     // only write when stale, to keep hook traffic from writing on every call
-    let now = Utc::now();
-    if found.last_used_at.is_none_or(|t| now - t > chrono::Duration::minutes(5)) {
+    let now = OffsetDateTime::now_utc();
+    if found.last_used_at.is_none_or(|t| now - t > time::Duration::minutes(5)) {
         let mut am: api_token::ActiveModel = found.clone().into();
         am.last_used_at = Set(Some(now));
         am.update(db).await?;

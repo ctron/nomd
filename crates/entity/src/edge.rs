@@ -11,7 +11,7 @@ pub struct Model {
     pub kind: String,
     /// created by moving a card (towards a portal); cleaned up when the cards meet again
     pub via_move: bool,
-    pub created_at: ChronoDateTimeUtc,
+    pub created_at: TimeDateTimeWithTimeZone,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

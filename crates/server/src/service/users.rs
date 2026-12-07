@@ -3,9 +3,9 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
-use chrono::Utc;
 use nomd_entity::user;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
+use time::OffsetDateTime;
 
 /// Minimum length of a password.
 pub const MIN_PASSWORD_LEN: usize = 8;
@@ -26,7 +26,7 @@ pub async fn create(db: &impl ConnectionTrait, username: &str, password: &str) -
     let model = user::ActiveModel {
         username: Set(username.to_string()),
         password_hash: Set(hash),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(db)

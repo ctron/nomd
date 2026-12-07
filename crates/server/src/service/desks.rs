@@ -1,8 +1,8 @@
 use super::Ctx;
 use crate::error::ApiError;
-use chrono::Utc;
 use nomd_common::api::{Change, Desk, DeskSnapshot, NewDesk, UpdateDesk};
 use nomd_entity::{desk, node};
+use time::OffsetDateTime;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     sea_query::{Expr, ExprTrait},
@@ -72,7 +72,7 @@ pub async fn create(ctx: &Ctx<'_>, new: NewDesk) -> Result<Desk, ApiError> {
         user_id: Set(ctx.user_id),
         name: Set(valid_name(&new.name)?),
         version: Set(1),
-        created_at: Set(Utc::now()),
+        created_at: Set(OffsetDateTime::now_utc()),
         ..Default::default()
     }
     .insert(ctx.db)
