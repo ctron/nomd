@@ -118,11 +118,10 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let delete = move |_| super::canvas::confirm_delete_node(state, id);
 
     let edited = move || dirty.set(true);
+    let tab = RwSignal::new(remembered_tab());
 
     view! {
         <aside class="inspector">
-            // follows the card: it becomes a session card when its session reports
-            {move || node.with(|n| n.session_id).map(|sid| view! { <super::session::SessionDetails state session_id=sid /> })}
             <form on:submit=move |ev| {
                 ev.prevent_default();
                 save();
@@ -140,88 +139,6 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                         }
                     />
                 </label>
-                <div class="row">
-                    <label>
-                        "Status"
-                        <select
-                            prop:value=move || status.get().as_str()
-                            on:change=move |ev| {
-                                if let Ok(s) = event_target_value(&ev).parse() {
-                                    status.set(s);
-                                    apply(UpdateNode { status: Some(s), ..Default::default() });
-                                }
-                            }
-                        >
-                            {NodeStatus::ALL
-                                .iter()
-                                .map(|s| view! { <option value=s.as_str()>{s.as_str()}</option> })
-                                .collect_view()}
-                        </select>
-                    </label>
-                    <label class:hidden=move || kind.get() == NodeKind::Session>
-                        "Kind"
-                        <select
-                            prop:value=move || kind.get().as_str()
-                            on:change=move |ev| {
-                                if let Ok(k) = event_target_value(&ev).parse() {
-                                    kind.set(k);
-                                    apply(UpdateNode { kind: Some(k), ..Default::default() });
-                                }
-                            }
-                        >
-                            {NodeKind::PLAIN
-                                .iter()
-                                .map(|k| view! { <option value=k.as_str()>{k.as_str()}</option> })
-                                .collect_view()}
-                        </select>
-                    </label>
-                    <label>
-                        "Color"
-                        <span class="color">
-                            <input
-                                type="color"
-                                prop:value=move || {
-                                    let c = color.get();
-                                    if c.len() == 7 { c } else { "#3b6fd8".into() }
-                                }
-                                on:input=move |ev| color.set(event_target_value(&ev))
-                                on:change=move |ev| {
-                                    let c = event_target_value(&ev);
-                                    color.set(c.clone());
-                                    apply(UpdateNode { color: Some(Some(c)), ..Default::default() });
-                                }
-                            />
-                            <button
-                                type="button"
-                                class="link small"
-                                title="No color"
-                                on:click=move |_| {
-                                    color.set(String::new());
-                                    apply(UpdateNode { color: Some(None), ..Default::default() });
-                                }
-                            >
-                                "×"
-                            </button>
-                        </span>
-                    </label>
-                </div>
-                <label class="grow">
-                    "Notes"
-                    <textarea
-                        prop:value=body
-                        on:input=move |ev| {
-                            body.set(event_target_value(&ev));
-                            edited();
-                        }
-                        on:keydown=move |ev| {
-                            if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) {
-                                ev.prevent_default();
-                                save();
-                            }
-                        }
-                    ></textarea>
-                </label>
-                <super::refs::RefEditor state node_id=id />
                 <Show when=move || { status.track(); super::refs::done_hint(state, id) }>
                     <div class="done-hint">
                         <span>"Everything this card references is closed."</span>
@@ -231,9 +148,102 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                         }>"Mark done"</button>
                     </div>
                 </Show>
-                <RemoteLinks state node />
-                {move || node.with(|n| n.session_id.is_none()).then(|| view! { <StartBox state node /> })}
-                <MoveBox state node />
+                <Tabs state node tab />
+                <div class="tab-panel" id="tab-card" role="tabpanel" aria-labelledby="tab-card-btn" class:hidden=move || tab.get() != Tab::Card>
+                    <div class="row">
+                        <label>
+                            "Status"
+                            <select
+                                prop:value=move || status.get().as_str()
+                                on:change=move |ev| {
+                                    if let Ok(s) = event_target_value(&ev).parse() {
+                                        status.set(s);
+                                        apply(UpdateNode { status: Some(s), ..Default::default() });
+                                    }
+                                }
+                            >
+                                {NodeStatus::ALL
+                                    .iter()
+                                    .map(|s| view! { <option value=s.as_str()>{s.as_str()}</option> })
+                                    .collect_view()}
+                            </select>
+                        </label>
+                        <label class:hidden=move || kind.get() == NodeKind::Session>
+                            "Kind"
+                            <select
+                                prop:value=move || kind.get().as_str()
+                                on:change=move |ev| {
+                                    if let Ok(k) = event_target_value(&ev).parse() {
+                                        kind.set(k);
+                                        apply(UpdateNode { kind: Some(k), ..Default::default() });
+                                    }
+                                }
+                            >
+                                {NodeKind::PLAIN
+                                    .iter()
+                                    .map(|k| view! { <option value=k.as_str()>{k.as_str()}</option> })
+                                    .collect_view()}
+                            </select>
+                        </label>
+                        <label>
+                            "Color"
+                            <span class="color">
+                                <input
+                                    type="color"
+                                    prop:value=move || {
+                                        let c = color.get();
+                                        if c.len() == 7 { c } else { "#3b6fd8".into() }
+                                    }
+                                    on:input=move |ev| color.set(event_target_value(&ev))
+                                    on:change=move |ev| {
+                                        let c = event_target_value(&ev);
+                                        color.set(c.clone());
+                                        apply(UpdateNode { color: Some(Some(c)), ..Default::default() });
+                                    }
+                                />
+                                <button
+                                    type="button"
+                                    class="link small"
+                                    title="No color"
+                                    on:click=move |_| {
+                                        color.set(String::new());
+                                        apply(UpdateNode { color: Some(None), ..Default::default() });
+                                    }
+                                >
+                                    "×"
+                                </button>
+                            </span>
+                        </label>
+                    </div>
+                    <label class="grow">
+                        "Notes"
+                        <textarea
+                            prop:value=body
+                            on:input=move |ev| {
+                                body.set(event_target_value(&ev));
+                                edited();
+                            }
+                            on:keydown=move |ev| {
+                                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) {
+                                    ev.prevent_default();
+                                    save();
+                                }
+                            }
+                        ></textarea>
+                    </label>
+                </div>
+                <div class="tab-panel" id="tab-links" role="tabpanel" aria-labelledby="tab-links-btn" class:hidden=move || tab.get() != Tab::Links>
+                    <super::refs::RefEditor state node_id=id />
+                    <RemoteLinks state node />
+                    <MoveBox state node />
+                </div>
+                <div class="tab-panel" id="tab-agent" role="tabpanel" aria-labelledby="tab-agent-btn" class:hidden=move || tab.get() != Tab::Agent>
+                    // follows the card: it becomes a session card when its session reports
+                    {move || match node.with(|n| n.session_id) {
+                        Some(sid) => view! { <super::session::SessionDetails state session_id=sid /> }.into_any(),
+                        None => view! { <StartBox state node /> }.into_any(),
+                    }}
+                </div>
                 {move || stale().then(|| view! { <div class="warn">"Changed elsewhere since you started editing."</div> })}
                 <div class="row">
                     <button type="submit" disabled=move || !dirty.get() || saving.get()>"Save"</button>
@@ -262,6 +272,115 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                 </div>
             </form>
         </aside>
+    }
+}
+
+/// The sections of the card editor, along a card's life: what it is, what it
+/// links to, and the agent working on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Card,
+    Links,
+    Agent,
+}
+
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Card, Tab::Links, Tab::Agent];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Tab::Card => "card",
+            Tab::Links => "links",
+            Tab::Agent => "agent",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Card => "Card",
+            Tab::Links => "Links",
+            Tab::Agent => "Agent",
+        }
+    }
+}
+
+const TAB_KEY: &str = "nomd.inspector_tab";
+
+/// The tab chosen last, so the next card opens on it too.
+fn remembered_tab() -> Tab {
+    let stored = window().local_storage().ok().flatten().and_then(|ls| ls.get_item(TAB_KEY).ok().flatten());
+    Tab::ALL.into_iter().find(|t| Some(t.as_str()) == stored.as_deref()).unwrap_or(Tab::Card)
+}
+
+fn remember_tab(t: Tab) {
+    if let Ok(Some(ls)) = window().local_storage() {
+        let _ = ls.set_item(TAB_KEY, t.as_str());
+    }
+}
+
+/// The tab bar of the card editor, with a hint of what is behind each tab.
+#[component]
+fn Tabs(state: DeskState, node: RwSignal<Node>, tab: RwSignal<Tab>) -> impl IntoView {
+    let id = node.with_untracked(|n| n.id);
+    let select = move |t: Tab| {
+        tab.set(t);
+        remember_tab(t);
+    };
+    let badge = move |t: Tab| -> Option<AnyView> {
+        match t {
+            Tab::Card => None,
+            Tab::Links => {
+                let n = state.refs.with(|m| m.values().filter(|r| r.node_id == id).count());
+                (n > 0).then(|| view! { <span class="tab-count">{n}</span> }.into_any())
+            }
+            Tab::Agent => {
+                let st = node.with(|n| n.session_id).and_then(|sid| state.sessions.with(|m| m.get(&sid).map(|s| s.state)))?;
+                Some(view! { <span class=format!("tab-dot session-{}", st.as_str()) title=st.label()></span> }.into_any())
+            }
+        }
+    };
+    // arrow keys move between the tabs
+    let keydown = move |ev: leptos::ev::KeyboardEvent| {
+        let i = Tab::ALL.iter().position(|t| *t == tab.get_untracked()).unwrap_or(0);
+        let next = match ev.key().as_str() {
+            "ArrowRight" => (i + 1) % Tab::ALL.len(),
+            "ArrowLeft" => (i + Tab::ALL.len() - 1) % Tab::ALL.len(),
+            "Home" => 0,
+            "End" => Tab::ALL.len() - 1,
+            _ => return,
+        };
+        ev.prevent_default();
+        select(Tab::ALL[next]);
+        if let Some(el) = document().get_element_by_id(&format!("tab-{}-btn", Tab::ALL[next].as_str()))
+            && let Ok(el) = wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(el)
+        {
+            let _ = el.focus();
+        }
+    };
+    view! {
+        <div class="tabs" role="tablist" aria-label="Card sections" on:keydown=keydown>
+            {Tab::ALL
+                .into_iter()
+                .map(|t| {
+                    let on = move || tab.get() == t;
+                    view! {
+                        <button
+                            type="button"
+                            role="tab"
+                            id=format!("tab-{}-btn", t.as_str())
+                            aria-controls=format!("tab-{}", t.as_str())
+                            aria-selected=move || on().to_string()
+                            tabindex=move || if on() { "0" } else { "-1" }
+                            class:active=on
+                            on:click=move |_| select(t)
+                        >
+                            {t.label()}
+                            {move || badge(t)}
+                        </button>
+                    }
+                })
+                .collect_view()}
+        </div>
     }
 }
 

@@ -480,3 +480,23 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 .remote-links li { display: flex; align-items: baseline; gap: .25rem; flex-wrap: wrap; font-size: .85rem; }
 .remote-links li .small { font-size: inherit; }
 .remote-links li button { margin-left: auto; padding: 0 .4rem; }
+
+/* the card editor's sections: card, links, agent */
+.tabs { display: flex; gap: .2rem; border-bottom: 1px solid var(--border); margin: 0 -.2rem; }
+.tabs button[role=tab] {
+  display: inline-flex; align-items: center; gap: .35rem;
+  background: none; color: var(--muted); border: none; border-bottom: 2px solid transparent; border-radius: 0;
+  padding: .35rem .7rem; margin-bottom: -1px; font-size: .9rem;
+}
+.tabs button[role=tab]:hover { color: var(--fg); }
+.tabs button[role=tab].active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.tab-count { font-size: .7rem; font-weight: 500; padding: 0 .35rem; border-radius: .6rem; background: var(--bg); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tab-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); }
+.tab-dot.session-active { background: #1f4fbf; }
+.tab-dot.session-waiting { background: #e5a50a; }
+.tab-dot.session-follow_up { background: #2fae5b; }
+/* flex: 1 keeps the actions at the bottom, whichever tab is open */
+.tab-panel { display: flex; flex-direction: column; gap: .7rem; flex: 1; }
+#tab-card { min-height: 12rem; }
+.tab-panel .session-details { border-bottom: none; padding-bottom: 0; }
+.tab-panel .start-box { border-top: none; padding-top: 0; }
