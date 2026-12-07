@@ -3044,6 +3044,7 @@ dependencies = [
  "aes-gcm",
  "anyhow",
  "argon2",
+ "form_urlencoded",
  "futures-util",
  "hex",
  "nomd-common",

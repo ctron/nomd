@@ -73,11 +73,9 @@ fn jira_issue(key: &str, summary: &str, category: &str) -> Value {
     }})
 }
 
-/// Percent-encode a search query for the URL.
-fn enc(q: &str) -> String {
-    q.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") })
-        .collect()
+/// The query string of a search.
+fn q(query: &str) -> String {
+    form_urlencoded::Serializer::new(String::new()).append_pair("q", query).finish()
 }
 
 const GOOD: &str = "Bearer good";
@@ -407,7 +405,7 @@ async fn anonymous_connections() {
 
     // search works anonymously; JIRA Server uses /search
     let items: Vec<ImportItem> = json_of!(app, get, &tb,
-        format!("/api/integrations/{}/search?q={}", jira.id, enc(&jql)), json!(null));
+        format!("/api/integrations/{}/search?{}", jira.id, q(&jql)), json!(null));
     assert_eq!(items.len(), 1);
     assert_eq!(m.lock().unwrap().searches, [("/jira1/rest/api/2/search".to_string(), jql.clone())]);
 
@@ -417,16 +415,16 @@ async fn anonymous_connections() {
     }));
     m.lock().unwrap().searches.clear();
     let items: Vec<ImportItem> = json_of!(app, get, &tb,
-        format!("/api/integrations/{}/search?q={}", cloud.id, enc(&jql)), json!(null));
+        format!("/api/integrations/{}/search?{}", cloud.id, q(&jql)), json!(null));
     assert_eq!(items.len(), 1);
     assert_eq!(m.lock().unwrap().searches, [("/jiracloud/rest/api/2/search/jql".to_string(), jql)]);
 
     // a key or link imports that one issue, without searching
     m.lock().unwrap().searches.clear();
-    for q in ["CLD-1", "cld-1", "https://issues.example.com/browse/CLD-1"] {
+    for key in ["CLD-1", "cld-1", "https://issues.example.com/browse/CLD-1"] {
         let items: Vec<ImportItem> =
-            json_of!(app, get, &tb, format!("/api/integrations/{}/search?q={}", cloud.id, enc(q)), json!(null));
-        assert_eq!(items.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["CLD-1"], "{q}");
+            json_of!(app, get, &tb, format!("/api/integrations/{}/search?{}", cloud.id, q(key)), json!(null));
+        assert_eq!(items.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["CLD-1"], "{key}");
     }
     assert!(m.lock().unwrap().searches.is_empty());
 
