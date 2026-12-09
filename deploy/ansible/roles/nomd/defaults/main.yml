@@ -43,7 +43,7 @@ nomd_systemd_hardening: true
 # "0.0.0.0:8080" to reach it from other machines.
 nomd_bind: 127.0.0.1:8080
 nomd_public_url: >-
-  {{ 'https://' ~ nomd_domain if nomd_domain else 'http://' ~ ansible_fqdn ~ ':' ~ nomd_port }}
+  {{ 'https://' ~ nomd_domain if nomd_domain else 'http://' ~ ansible_facts.fqdn ~ ':' ~ nomd_port }}
 nomd_cookie_secure: "{{ nomd_public_url is match('https://') }}"
 nomd_session_ttl: 30days
 nomd_log_level: info

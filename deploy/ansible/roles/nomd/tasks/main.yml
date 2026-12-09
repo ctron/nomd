@@ -1,13 +1,13 @@
 - name: Check the target
   ansible.builtin.assert:
     that:
-      - ansible_system == "Linux"
-      - ansible_service_mgr == "systemd"
-      - ansible_architecture in nomd_targets
+      - ansible_facts.system == "Linux"
+      - ansible_facts.service_mgr == "systemd"
+      - ansible_facts.architecture in nomd_targets
       - not nomd_domain or nomd_bind is match('(127\\.0\\.0\\.1|localhost|\\[::1\\]):')
     fail_msg: >-
       nomd is deployed on Linux with systemd, on x86_64 or aarch64
-      (this is {{ ansible_system }}, {{ ansible_service_mgr }}, {{ ansible_architecture }});
+      (this is {{ ansible_facts.system }}, {{ ansible_facts.service_mgr }}, {{ ansible_facts.architecture }});
       behind caddy (nomd_domain), nomd_bind must be a localhost address
   vars:
     nomd_targets: [x86_64, aarch64]
@@ -62,7 +62,7 @@
       if nomd_version == 'latest' else nomd_version }}
     nomd_download: "{{ nomd_release_url }}/download/{{ nomd_tag }}"
   ansible.builtin.get_url:
-    url: "{{ nomd_download }}/nomd-{{ ansible_architecture }}-unknown-linux-gnu"
+    url: "{{ nomd_download }}/nomd-{{ ansible_facts.architecture }}-unknown-linux-gnu"
     checksum: "sha256:{{ nomd_download }}/SHA256SUMS"
     dest: "{{ nomd_binary }}"
     owner: root
