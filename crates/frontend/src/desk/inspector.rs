@@ -54,7 +54,8 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let dirty = RwSignal::new(false);
     // the title is plain text until edited; a node just created on the canvas
     // (or one without a title) starts with its title selected, ready to be typed over
-    let editing_title = RwSignal::new(state.fresh.get_untracked() == Some(id) || initial.title.is_empty());
+    let fresh = state.fresh.get_untracked() == Some(id);
+    let editing_title = RwSignal::new(fresh || initial.title.is_empty());
     let title_ref = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
         if let Some(input) = title_ref.get() {
@@ -141,7 +142,8 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let delete = move |_| super::canvas::confirm_delete_node(state, id);
 
     let edited = move || dirty.set(true);
-    let tab = RwSignal::new(remembered_tab());
+    // a card just created opens on its card tab, not on the one chosen last
+    let tab = RwSignal::new(if fresh { Tab::Card } else { remembered_tab() });
 
     view! {
         <aside class="inspector">
