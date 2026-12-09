@@ -2,6 +2,7 @@ mod api;
 mod connections;
 mod desk;
 mod live;
+mod markdown;
 mod pages;
 mod pinned;
 mod sessions;

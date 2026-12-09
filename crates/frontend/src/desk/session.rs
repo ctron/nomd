@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
     api,
+    markdown,
     util::{CopyButton, ago, now_signal},
 };
 use leptos::{prelude::*, task::spawn_local};
@@ -338,8 +339,10 @@ pub fn SessionBrowser(state: DeskState, viewport: RwSignal<Viewport>) -> impl In
                                     {s.cwd.clone().map(|c| format!(" · {c}"))}
                                 </div>
                                 {s.last_state().map(|l| {
-                                    let (label, text) = (l.label, l.text.to_string());
-                                    view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }
+                                    view! {
+                                        <div class="recap clamp markdown" class:message=l.label != "Last known state"
+                                            title=l.label inner_html=markdown::render(l.text, false) />
+                                    }
                                 })}
                                 <div class="row">
                                     {move || match here.with(|h| h.get(&id).copied()) {
@@ -457,7 +460,12 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
                 .map(|(label, text)| (label, clip(text, 500)))
                 .map(|(label, text)| view! {
                     <div class="small session-preview-text" class:action=label == "Current action" class:prompt=label == "Last prompt" class:message=label == "Last message">
-                        <span class="muted">{label}": "</span>{text}
+                        <span class="muted">{label}": "</span>
+                        {if matches!(label, "Last prompt" | "Current action") {
+                            text.into_any()
+                        } else {
+                            view! { <div class="markdown" inner_html=markdown::render(&text, false) /> }.into_any()
+                        }}
                     </div>
                 })
                 .collect_view();
@@ -682,7 +690,11 @@ fn SessionText(kind: TextKind, label: &'static str, text: String, age: Option<Si
                 {label}
                 {age.map(|a| view! { <span>{move || format!(" · {}", a.get())}</span> })}
             </div>
-            {text}
+            {if kind == TextKind::Prompt {
+                text.into_any()
+            } else {
+                view! { <div class="markdown" inner_html=markdown::render(&text, true) /> }.into_any()
+            }}
         </div>
     }
 }
@@ -747,7 +759,7 @@ fn SessionSummary(state: DeskState, session_id: i64) -> impl IntoView {
                             <button type="button" class="link small" on:click=edit>"Edit"</button>
                             <button type="button" class="link small" on:click=remove>"Delete"</button>
                         </div>
-                        <div class="summary" title="Drag the corner to resize">{t}</div>
+                        <div class="summary markdown" title="Drag the corner to resize" inner_html=markdown::render(&t, true) />
                     </div>
                 }
                     .into_any(),

@@ -3,6 +3,7 @@
 use crate::{
     api,
     desk::{resume_hint, state_class},
+    markdown,
     util::{CopyButton, ago, now_signal},
 };
 use leptos::{prelude::*, task::spawn_local};
@@ -77,8 +78,10 @@ pub fn SessionList() -> impl IntoView {
                                                 " "
                                                 {s.display_title()}
                                                 {s.last_state().map(|l| {
-                                                    let (label, text) = (l.label, l.text.to_string());
-                                                    view! { <div class="recap clamp" class:message=label != "Last known state" title=label>{text}</div> }
+                                                    view! {
+                                                        <div class="recap clamp markdown" class:message=l.label != "Last known state"
+                                                            title=l.label inner_html=markdown::render(l.text, false) />
+                                                    }
                                                 })}
                                             </td>
                                             <td><span class=state_class(s.state)>{s.state.label()}</span></td>

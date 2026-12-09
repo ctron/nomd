@@ -302,9 +302,9 @@ label.inline { flex-direction: row; align-items: center; gap: .35rem; }
 .hidden { display: none !important; }
 .row.wrap { flex-wrap: wrap; align-items: center; }
 table.list { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
-table.list th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 500; }
-table.list th, table.list td { padding: .45rem .6rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
-table.list tr:last-child td { border-bottom: none; }
+:is(table.list, table.list > tbody) > tr > th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 500; }
+:is(table.list, table.list > tbody) > tr > :is(th, td) { padding: .45rem .6rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+:is(table.list, table.list > tbody) > tr:last-child > td { border-bottom: none; }
 .notice { border: 1px solid var(--accent); border-radius: 8px; padding: .3rem 1rem; margin: 1rem 0; }
 .resume { display: flex; align-items: center; gap: .5rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .3rem .3rem .3rem .6rem; }
 .resume code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -372,13 +372,25 @@ table.list .stacked { display: flex; flex-direction: column; align-items: stretc
 .summary-head { align-items: center; }
 /* long notes scroll; drag the bottom-right corner to make the box taller */
 .session-details .summary {
-  white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.4;
+  font-size: .9rem; line-height: 1.4;
   min-height: 2em; overflow: auto; resize: vertical;
   /* as tall as the text, at most 9em; a real height (not max-height), so the grip can drag past it */
   height: 9em; height: calc-size(auto, min(size, 9em));
   padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
 }
 .inspector textarea.summary-edit { flex: none; height: 12em; min-height: 4em; resize: vertical; }
+.markdown { white-space: normal; overflow-wrap: anywhere; }
+.markdown > * { margin-block: .4em; }
+.markdown > :first-child { margin-block-start: 0; }
+.markdown > :last-child { margin-block-end: 0; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; }
+.markdown :is(ul, ol) { padding-inline-start: 1.5em; }
+.markdown pre { overflow-x: auto; padding: .3em .5em; background: var(--bg); }
+.markdown blockquote { margin-inline: 0; padding-inline-start: .5em; border-inline-start: 2px solid var(--border); }
+.markdown table { border-collapse: collapse; }
+.markdown :is(th, td) { padding: .2em .4em; border: 1px solid var(--border); }
+.recap.clamp.markdown { white-space: normal; max-height: 2.7em; }
+.session-preview-text > .markdown, .session-preview-text > .markdown > p:first-child { display: inline; }
 ul.todos { list-style: none; margin: 0; padding: 0; font-size: .85rem; display: flex; flex-direction: column; gap: .2rem; }
 ul.todos li::before { content: "○ "; color: var(--muted); }
 ul.todos li.todo-in_progress::before { content: "◐ "; color: var(--accent); }
@@ -435,7 +447,7 @@ button.tick.on { background: #2fae5b; color: white; border-color: #2fae5b; }
 button.chip { padding: .1rem .5rem; font-size: .75rem; border-radius: 99px; background: none; color: var(--muted); border: 1px solid var(--border); }
 button.chip.on { background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--accent); border-color: var(--accent); }
 ul.session-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
-ul.session-list li { display: flex; flex-direction: column; gap: .25rem; border-bottom: 1px solid var(--border); padding-bottom: .6rem; }
+ul.session-list > li { display: flex; flex-direction: column; gap: .25rem; border-bottom: 1px solid var(--border); padding-bottom: .6rem; }
 ul.session-list li.unseen .inbox-title::after { content: " ●"; color: var(--accent); font-size: .7rem; vertical-align: middle; }
 ul.session-list li .row { align-items: center; }
 .toolbar > button.active { color: var(--accent); border-color: var(--accent); }
