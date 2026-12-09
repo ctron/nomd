@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="228" height="64" viewBox="0 0 228 64" role="img" aria-labelledby="title">
+  <title id="title">NOMD</title>
+  <style>
+    .wordmark { stroke: #202b42; }
+    @media (prefers-color-scheme: dark) {
+      .wordmark { stroke: #e7efff; }
+    }
+  </style>
+  <g transform="scale(2)">
+    <rect width="32" height="32" rx="8" fill="#2857ba"/>
+    <path d="M8 24V8l16 16V8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="#fff">
+      <circle cx="8" cy="24" r="4"/>
+      <circle cx="24" cy="8" r="4"/>
+    </g>
+  </g>
+  <g class="wordmark" fill="none" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M83 47V17l23 30V17"/>
+    <rect x="119" y="17" width="24" height="30" rx="12"/>
+    <path d="M156 47V17l14 18 14-18v30"/>
+    <path d="M198 17h8a15 15 0 0 1 0 30h-8Z"/>
+  </g>
+</svg>

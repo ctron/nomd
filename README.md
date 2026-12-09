@@ -1,4 +1,4 @@
-# nomd
+# ![NOMD](docs/nomd-logo.svg)
 
 A personal work desk for people who work with coding agents. Tasks and notes are cards on a
 canvas, connected by what depends on what. Cards reference GitHub and JIRA issues and show their
