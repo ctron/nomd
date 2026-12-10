@@ -140,9 +140,9 @@ dependencies = [
 
 [[package]]
 name = "actix-sse"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e983426d429dcb0dbe873c1c66e0bcafb72bed52d7fd5e8f1f0ecde15844a2a"
+checksum = "697de9f587620a5d7aa14ad1b081bd4d30ad380a964866e5939a9e9dbec39257"
 dependencies = [
  "actix-http",
  "actix-web",
@@ -1611,6 +1611,12 @@ dependencies = [
  "event-listener",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "fearless_simd"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
 
 [[package]]
 name = "filetime"
@@ -3951,12 +3957,13 @@ dependencies = [
 
 [[package]]
 name = "russe"
-version = "0.3.6"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9354a1583d38f4be2c7ccd8cc6656871d5f5f2b166e7297a80a29bc89116a329"
+checksum = "58caa057f845f551d9a890fa71f136523cbb3c07d8fd05a55c268a21d8ede7bf"
 dependencies = [
  "bytes",
  "bytestring",
+ "fearless_simd",
  "impl-more",
  "itoa",
  "memchr",
