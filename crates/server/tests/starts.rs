@@ -40,6 +40,56 @@ macro_rules! machine {
 const SID: &str = "6f1c2a8e-0b4d-4c1e-9a7b-3d2e1f0a9b8c";
 
 #[actix_web::test]
+async fn handing_off_a_card_to_another_agent_and_machine() {
+    let (db, ta, _) = common::db_with_users().await;
+    let app = app!(common::state(&db));
+    let laptop = machine!(app, "alice", "correct horse", "laptop");
+    let server = machine!(app, "alice", "correct horse", "server");
+    let desk: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let card: Node = json_of!(app, post, &ta, format!("/api/desks/{}/nodes", desk.id),
+        json!({"title": "Fix login", "body": "Safari only"}));
+    let node = format!("/api/nodes/{}", card.id);
+    let start = format!("{node}/start");
+    let report = "/api/sessions/report";
+    let note = format!("Keep the patch in progress. {} End of handoff.", "x".repeat(2200));
+    let source: Session = json_of!(app, post, &laptop, report,
+        json!({"agent": "claude", "external_id": SID, "summary": note, "recap": "Older recap"}));
+    let _: Node = json_of!(app, patch, &ta, node, json!({"session": source.id}));
+
+    let handoff = json!({"agent": "codex", "from_session": source.id});
+    let ticket: StartTicket = json_of!(app, post, &server, start, &handoff);
+    assert!(ticket.prompt.contains("Safari only"));
+    assert!(ticket.prompt.contains(&note));
+    assert!(!ticket.prompt.contains("Older recap"));
+    assert_eq!(call!(app, post, &server, start, &handoff).status(), StatusCode::CONFLICT);
+    let hash = nomd_common::start::prompt_hash(&ticket.prompt);
+    let next = json!({"agent": "codex", "external_id": "replacement", "event": "prompt", "prompt_hash": hash});
+
+    let _: Session = json_of!(app, post, &laptop, report, &next);
+    let pending: Node = json_of!(app, get, &ta, node, json!({}));
+    assert_eq!(pending.session_id, Some(source.id));
+    let replacement: Session = json_of!(app, post, &server, report, &next);
+    let handed_off: Node = json_of!(app, get, &ta, node, json!({}));
+    assert_eq!(handed_off.session_id, Some(replacement.id));
+    assert_eq!(handed_off.body, "Safari only");
+    assert_eq!(call!(app, post, &server, start, &handoff).status(), StatusCode::CONFLICT);
+    let old: Session = json_of!(app, get, &ta, format!("/api/sessions/{}", source.id), json!({}));
+    assert_eq!(old.summary.as_deref(), Some(note.as_str()));
+
+    let replacement_uri = format!("/api/sessions/{}", replacement.id);
+    let _: Session = json_of!(app, post, &server, report,
+        json!({"agent": "codex", "external_id": replacement.external_id, "recap": "The new agent's recap"}));
+    let ticket: StartTicket = json_of!(app, post, &laptop, start,
+        json!({"agent": "claude", "from_session": replacement.id}));
+    assert!(ticket.prompt.contains("The new agent's recap"));
+    assert_eq!(call!(app, delete, &ta, replacement_uri, json!({})).status(), StatusCode::NO_CONTENT);
+    let _: Session = json_of!(app, post, &laptop, report,
+        json!({"agent": "claude", "external_id": "late-session", "start_token": ticket.token}));
+    let detached: Node = json_of!(app, get, &ta, node, json!({}));
+    assert_eq!(detached.session_id, None);
+}
+
+#[actix_web::test]
 async fn starting_a_session_for_a_card() {
     let (db, ta, tb) = common::db_with_users().await;
     let state = common::state(&db);

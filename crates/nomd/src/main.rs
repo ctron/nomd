@@ -67,10 +67,16 @@ enum Command {
         #[arg(long)]
         print: bool,
     },
-    /// Resume a session in its directory (or print how to, on another machine)
+    /// Resume a session, or continue its card with a new agent session
     Resume {
         /// Session id (see `nomd sessions` or the web UI)
         id: i64,
+        /// Start a new session with this agent from the current directory
+        #[arg(long, value_parser = agent_parser(), requires = "card")]
+        agent: Option<nomd_common::api::StartAgent>,
+        /// Card to hand off (must still be linked to the source session)
+        #[arg(long, requires = "agent")]
+        card: Option<i64>,
         /// Only print the command
         #[arg(long)]
         print: bool,
@@ -103,8 +109,11 @@ async fn main() -> anyhow::Result<()> {
             let c = client::Client::new(client::load_config(&path)?)?;
             client::mcp::serve(c).await
         }
-        Command::Start { card, agent, force, print } => cmd::start::run(cli.config, card, agent, force, print).await,
-        Command::Resume { id, print } => cmd::resume::run(cli.config, id, print).await,
+        Command::Start { card, agent, force, print } => cmd::start::launch(cli.config, card, agent, force, None, print).await,
+        Command::Resume { id, agent: Some(agent), card: Some(card), print } => {
+            cmd::start::launch(cli.config, card, agent, false, Some(id), print).await
+        }
+        Command::Resume { id, print, .. } => cmd::resume::run(cli.config, id, print).await,
     }
 }
 

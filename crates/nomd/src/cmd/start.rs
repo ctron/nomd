@@ -20,7 +20,9 @@ fn command(template: &str, prompt: &str, session_id: Option<&str>) -> String {
         .replace("{prompt}", &sh_quote(prompt))
 }
 
-pub async fn run(config_path: Option<PathBuf>, card: i64, agent: StartAgent, force: bool, print: bool) -> anyhow::Result<()> {
+pub async fn launch(
+    config_path: Option<PathBuf>, card: i64, agent: StartAgent, force: bool, from_session: Option<i64>, print: bool,
+) -> anyhow::Result<()> {
     let client = Client::new(client::load_config(&client::config_path(config_path))?)?;
     // configs written before `start_cmd` existed: the built-in default
     let template = client
@@ -31,7 +33,7 @@ pub async fn run(config_path: Option<PathBuf>, card: i64, agent: StartAgent, for
         .or_else(|| nomd_common::config::ClientConfig::default().agents.get(agent.as_str())?.start_cmd.clone())
         .ok_or_else(|| anyhow::anyhow!("don't know how to start {agent}: set agents.{agent}.start_cmd in the client config"))?;
     let session_id = template.contains("{session_id}").then(new_uuid);
-    let new = NewStart { agent, session_id: session_id.clone(), force };
+    let new = NewStart { agent, session_id: session_id.clone(), force, from_session };
     // refused when the card has a session (or one is starting); the message says what to do
     let ticket = client.start(card, &new).await?;
     let cmd = command(&template, &ticket.prompt, session_id.as_deref());

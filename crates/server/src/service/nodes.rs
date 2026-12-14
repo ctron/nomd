@@ -291,6 +291,7 @@ pub async fn attach_session(ctx: &Ctx<'_>, card: node::Model, session_id: i64, r
         None => Vec::new(),
     };
     let old = card.session_id;
+    let id = card.id;
     let version = card.version;
     // room for the session's state, todos and machine
     let h = card.h.max(SESSION_NODE_H);
@@ -299,7 +300,16 @@ pub async fn attach_session(ctx: &Ctx<'_>, card: node::Model, session_id: i64, r
     am.h = Set(h);
     am.version = Set(version + 1);
     am.updated_at = Set(OffsetDateTime::now_utc());
-    let n = to_api(am.update(&txn).await?)?;
+    let updated = node::Entity::update_many()
+        .set(am)
+        .filter(node::Column::Id.eq(id))
+        .filter(node::Column::Version.eq(version))
+        .exec(&txn)
+        .await?;
+    if updated.rows_affected == 0 {
+        return Err(ApiError::Conflict("node was changed meanwhile".into()));
+    }
+    let n = to_api(node::Entity::find_by_id(id).one(&txn).await?.ok_or(ApiError::NotFound)?)?;
     txn.commit().await?;
     changes.into_iter().for_each(|c| ctx.publish(c));
     ctx.publish(Change::Node(n.clone()));

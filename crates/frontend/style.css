@@ -499,6 +499,7 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 .start-box select { font: inherit; padding: .3rem .4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
 .start-row { display: flex; flex-direction: column; align-items: stretch; gap: .4rem; }
 .start-row select { align-self: flex-start; }
+.start-row .resume code { white-space: normal; overflow-wrap: anywhere; }
 .start-box p { margin: 0; }
 /* a session from the inbox dragged over a card that can take it */
 .inbox li[draggable="true"], ul.session-list li[draggable="true"] { cursor: grab; }

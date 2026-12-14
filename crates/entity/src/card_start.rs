@@ -15,6 +15,8 @@ pub struct Model {
     /// `nomd_common::start::prompt_hash` of the first prompt
     pub prompt_hash: Option<String>,
     pub force: bool,
+    /// The session the card must still be linked to when this start is claimed.
+    pub from_session: Option<i64>,
     pub created_at: TimeDateTimeWithTimeZone,
 }
 

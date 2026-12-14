@@ -275,6 +275,9 @@ pub struct NewStart {
     /// Start even if the card has a session (it then follows the new one)
     #[serde(default)]
     pub force: bool,
+    /// Continue the card from this session, using its saved handoff note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_session: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

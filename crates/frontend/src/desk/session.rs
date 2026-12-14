@@ -585,7 +585,7 @@ fn details_show_the_last_message_while_waiting() {
 
 /// Session details in the inspector.
 #[component]
-pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
+pub fn SessionDetails(state: DeskState, session_id: i64, card_id: i64) -> impl IntoView {
     let now = now_signal();
     let session = move || state.sessions.with(|m| m.get(&session_id).cloned());
     // agent, state and age first, then the last known state (in every state of
@@ -619,12 +619,8 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
             }
         })
     };
-    // where the session runs and how to resume it
     let info = move || {
         session().map(|s| {
-            let hint = resume_hint(&s);
-            let hint2 = hint.clone();
-            let cmd = s.resume_cmd.clone();
             view! {
                     <dl class="session-info">
                         <dt>"Machine"</dt>
@@ -633,13 +629,28 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                         {s.git_repo.clone().map(|r| view! { <dt>"Repository"</dt><dd class="mono">{r}</dd> })}
                         {s.git_branch.clone().map(|b| view! { <dt>"Branch"</dt><dd class="mono">{b}</dd> })}
                     </dl>
-                    <div class="resume">
-                        <code>{hint}</code>
-                        <CopyButton text=hint2 />
-                    </div>
-                    {cmd.map(|c| view! { <div class="muted small mono">{c}</div> })}
             }
         })
+    };
+    let agent = RwSignal::new(None);
+    let resume = move || {
+        let selected = agent.get();
+        let hint = match selected {
+            Some(a) => format!("nomd resume {session_id} --agent {a} --card {card_id}"),
+            None => format!("nomd resume {session_id}"),
+        };
+        view! {
+            <div class="resume">
+                <code>{hint.clone()}</code>
+                <CopyButton text=hint />
+            </div>
+            {if selected.is_some() {
+                view! { <p class="muted small">"Run in the project checkout on the destination machine to start a new session."</p> }.into_any()
+            } else {
+                (move || session().and_then(|s| s.resume_cmd)
+                    .map(|cmd| view! { <div class="muted small mono">{cmd}</div> })).into_any()
+            }}
+        }
     };
     // these parts re-render with every report; the handoff note editor between
     // them does not, so typing is not interrupted
@@ -663,6 +674,13 @@ pub fn SessionDetails(state: DeskState, session_id: i64) -> impl IntoView {
                 {head}
                 <SessionSummary state session_id />
                 {info}
+                <div class="start-box">
+                    <span class="field-label">"Resume"</span>
+                    <div class="start-row">
+                        <super::inspector::AgentSelect agent empty="Original session" allow_empty=true />
+                        {resume}
+                    </div>
+                </div>
                 {bottom}
             </section>
         </Show>

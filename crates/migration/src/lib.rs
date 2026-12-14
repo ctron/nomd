@@ -17,6 +17,7 @@ mod m0013_pinned_desks;
 mod m0014_session_activity;
 mod m0015_session_summary_at;
 mod m0016_ref_ci;
+mod m0017_start_from_session;
 
 pub struct Migrator;
 
@@ -41,6 +42,7 @@ impl MigratorTrait for Migrator {
             Box::new(m0014_session_activity::Migration),
             Box::new(m0015_session_summary_at::Migration),
             Box::new(m0016_ref_ci::Migration),
+            Box::new(m0017_start_from_session::Migration),
         ]
     }
 }

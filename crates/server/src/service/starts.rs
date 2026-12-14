@@ -8,10 +8,11 @@ use time::{Duration, OffsetDateTime};
 use nomd_common::{
     api::{Change, EdgeKind, NewStart, NodeStatus, StartTicket},
     start::{self, Dependency},
+    text::{MAX_SUMMARY, clip},
 };
 use nomd_entity::{agent_session, card_start, edge, node};
 use rand::RngCore;
-use sea_orm::{ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, Set};
+use sea_orm::{ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, Set, TransactionTrait};
 
 /// How long a start waits for its session before another one is allowed.
 const PENDING: i64 = 120;
@@ -43,41 +44,58 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
     if new.session_id.as_deref().is_some_and(|s| !valid_session_id(s)) {
         return Err(ApiError::BadRequest("the session id must be a UUID".into()));
     }
-    let now = OffsetDateTime::now_utc();
-    if !new.force {
-        if let Some(sid) = card.session_id {
-            let s = sessions::get(ctx, sid).await?;
-            return Err(ApiError::Conflict(format!(
-                "card #{node_id} already has a session: {} on {}, {}, last active {}. \
-                 Resume it with `nomd resume {sid}`, or start a new one with --force.",
-                s.agent,
-                s.machine,
-                s.state,
-                ago((now - s.last_activity_at).whole_seconds()),
-            )));
+    let source = if let Some(sid) = new.from_session {
+        if card.session_id != Some(sid) {
+            return Err(ApiError::Conflict(format!("card #{node_id} no longer follows session {sid}")));
         }
+        Some(sessions::get(ctx, sid).await?)
+    } else {
+        None
+    };
+    let now = OffsetDateTime::now_utc();
+    if source.is_none() && !new.force
+        && let Some(sid) = card.session_id
+    {
+        let s = sessions::get(ctx, sid).await?;
+        return Err(ApiError::Conflict(format!(
+            "card #{node_id} already has a session: {} on {}, {}, last active {}. \
+             Resume it with `nomd resume {sid}`, or start a new one with --force.",
+            s.agent,
+            s.machine,
+            s.state,
+            ago((now - s.last_activity_at).whole_seconds()),
+        )));
+    }
+
+    let mut prompt = prompt(ctx, &card).await?;
+    if let Some(s) = &source
+        && let Some(handoff) = s.summary.as_deref().or_else(|| s.last_state().map(|l| l.text))
+    {
+        prompt.push_str("\n\nHandoff from the previous session:\n\n");
+        prompt.push_str(&clip(handoff, MAX_SUMMARY));
+    }
+    let txn = ctx.db.begin().await?;
+    let discard = card_start::Entity::delete_many().filter(card_start::Column::NodeId.eq(node_id));
+    if !new.force || source.is_some() {
+        discard.filter(card_start::Column::CreatedAt.lte(now - Duration::seconds(PENDING))).exec(&txn).await?;
         let pending = card_start::Entity::find()
             .filter(card_start::Column::NodeId.eq(node_id))
-            .filter(card_start::Column::CreatedAt.gt(now - Duration::seconds(PENDING)))
-            .one(ctx.db)
+            .one(&txn)
             .await?;
         if let Some(p) = pending {
             return Err(ApiError::Conflict(format!(
                 "a session for card #{node_id} was started {} and has not reported yet; \
-                 if it did not come up, start again with --force.",
+                 retry after two minutes if it did not come up.",
                 ago((now - p.created_at).whole_seconds()),
             )));
         }
+    } else {
+        discard.exec(&txn).await?;
     }
 
-    let prompt = prompt(ctx, &card).await?;
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    card_start::Entity::delete_many()
-        .filter(card_start::Column::NodeId.eq(node_id))
-        .exec(ctx.db)
-        .await?;
     card_start::ActiveModel {
         node_id: Set(node_id),
         machine_id: Set(machine_id),
@@ -86,22 +104,33 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
         token: Set(token.clone()),
         prompt_hash: Set(Some(start::prompt_hash(&prompt))),
         force: Set(new.force),
+        from_session: Set(new.from_session),
         created_at: Set(now),
         ..Default::default()
     }
-    .insert(ctx.db)
+    .insert(&txn)
     .await?;
 
     // work starts: todo/blocked -> doing
-    let mut card = card;
-    if matches!(card.status.parse(), Ok(NodeStatus::Todo | NodeStatus::Blocked)) {
+    let changed = if matches!(card.status.parse(), Ok(NodeStatus::Todo | NodeStatus::Blocked)) {
         let version = card.version;
         let mut am: node::ActiveModel = card.into();
         am.status = Set(NodeStatus::Doing.as_str().into());
         am.version = Set(version + 1);
         am.updated_at = Set(now);
-        card = am.update(ctx.db).await?;
-        ctx.publish(Change::Node(nodes::to_api(card.clone())?));
+        let updated = node::Entity::update_many()
+            .set(am)
+            .filter(node::Column::Id.eq(node_id))
+            .filter(node::Column::Version.eq(version))
+            .exec(&txn)
+            .await?;
+        updated.rows_affected != 0
+    } else {
+        false
+    };
+    txn.commit().await?;
+    if changed {
+        ctx.publish(Change::Node(nodes::get(ctx, node_id).await?));
     }
 
     Ok(StartTicket { token, prompt })
@@ -164,12 +193,17 @@ pub async fn claim(
         return Ok(());
     };
     // the start is used up, whatever happens next
-    card_start::Entity::delete_by_id(start.id).exec(ctx.db).await?;
+    if card_start::Entity::delete_by_id(start.id).exec(ctx.db).await?.rows_affected == 0 {
+        return Ok(());
+    }
     let Ok(card) = nodes::owned(ctx, start.node_id).await else {
         return Ok(());
     };
-    // a second session racing the first one stays in the inbox
-    if card.session_id.is_some() && !start.force {
+    let can_attach = match start.from_session {
+        Some(sid) => card.session_id == Some(sid) && s.id != sid,
+        None => card.session_id.is_none() || start.force,
+    };
+    if !can_attach {
         return Ok(());
     }
     if let Err(e) = nodes::attach_session(ctx, card, s.id, true).await {

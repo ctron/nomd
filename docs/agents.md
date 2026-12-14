@@ -56,6 +56,22 @@ environment (`NOMD_START`, passed on by `nomd hook`), or by its first prompt: wi
 from the same machine and agent. Codex needs the last one, as it runs its hooks in a shared
 background process that doesn't see the environment of the `codex` you started.
 
+## Hand off a card
+
+Save a handoff note on the card's **Agent** tab, or have the current agent save it
+with `set_session_summary`. Under **Resume**, select Claude or Codex and copy the
+command. Run it in the project checkout on a machine connected to the same NOMD
+server. For example, to continue card 42 from session 12 with Codex:
+
+```sh
+nomd resume 12 --agent codex --card 42
+```
+
+The new session receives the card and the handoff note. If there is no note, NOMD
+uses the previous session's last known state when available. The card follows the
+new session once it reports. Choose **Original session** to resume the existing
+conversation on its original machine.
+
 ## Commands
 
 ```sh

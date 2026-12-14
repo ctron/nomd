@@ -306,7 +306,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                 <div class="tab-panel" id="tab-agent" role="tabpanel" aria-labelledby="tab-agent-btn" class:hidden=move || tab.get() != Tab::Agent>
                     // follows the card: it becomes a session card when its session reports
                     {move || match node.with(|n| n.session_id) {
-                        Some(sid) => view! { <super::session::SessionDetails state session_id=sid /> }.into_any(),
+                        Some(sid) => view! { <super::session::SessionDetails state session_id=sid card_id=id /> }.into_any(),
                         None => view! { <StartBox state node /> }.into_any(),
                     }}
                 </div>
@@ -564,19 +564,28 @@ fn remembered_agent() -> Option<StartAgent> {
     window().local_storage().ok().flatten()?.get_item(AGENT_KEY).ok().flatten()?.parse().ok()
 }
 
+#[component]
+pub(super) fn AgentSelect(agent: RwSignal<Option<StartAgent>>, empty: &'static str, #[prop(optional)] allow_empty: bool) -> impl IntoView {
+    view! {
+        <select aria-label="Agent" on:change=move |ev| agent.set(event_target_value(&ev).parse().ok())
+            prop:value=move || agent.get().map(|a| a.as_str()).unwrap_or("")>
+            <option value="" disabled=!allow_empty>{empty}</option>
+            {StartAgent::ALL.iter().map(|a| view! { <option value=a.as_str()>{a.as_str()}</option> }).collect_view()}
+        </select>
+    }
+}
+
 /// How to start an agent session for this card (it then becomes the
 /// session's card).
 #[component]
 fn StartBox(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
     let id = node.with_untracked(|n| n.id);
     let agent = RwSignal::new(remembered_agent());
-    let choose = move |ev: leptos::ev::Event| {
-        let v = event_target_value(&ev).parse::<StartAgent>().ok();
-        if let (Some(a), Ok(Some(ls))) = (v, window().local_storage()) {
+    Effect::new(move |_| {
+        if let (Some(a), Ok(Some(ls))) = (agent.get(), window().local_storage()) {
             let _ = ls.set_item(AGENT_KEY, a.as_str());
         }
-        agent.set(v);
-    };
+    });
     // the directory of a connected session card, if there is one
     let dir = move || {
         let others: Vec<i64> = state.edges.with(|m| {
@@ -601,10 +610,7 @@ fn StartBox(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
         <div class="start-box">
             <span class="field-label">"Start an agent session"</span>
             <div class="start-row">
-                <select on:change=choose prop:value=move || agent.get().map(|a| a.as_str()).unwrap_or("")>
-                    <option value="" disabled>"agent…"</option>
-                    {StartAgent::ALL.iter().map(|a| view! { <option value=a.as_str()>{a.as_str()}</option> }).collect_view()}
-                </select>
+                <AgentSelect agent empty="agent…" />
                 {move || match command() {
                     Some(c) => {
                         view! {
