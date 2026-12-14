@@ -1,0 +1,6 @@
+shared-version = true
+tag-name = "v{{version}}"
+allow-branch = ["main", "HEAD"]
+push = false
+# The initial release creates six crate names. See the pacing in DEVELOPMENT.md.
+rate-limit.new-packages = 6

@@ -1,7 +1,14 @@
 [workspace]
 resolver = "3"
-# crates/frontend is built with trunk for wasm32 (see the wasm-release profile)
-members = ["crates/common", "crates/migration", "crates/entity", "crates/server", "crates/nomd", "crates/frontend"]
+# crates/frontend is built with Trunk for wasm32.
+members = [
+    "crates/common",
+    "crates/entity",
+    "crates/migration",
+    "crates/frontend",
+    "crates/server",
+    "crates/nomd",
+]
 default-members = ["crates/nomd"]
 
 [workspace.package]
@@ -14,6 +21,7 @@ repository = "https://github.com/ctron/nomd"
 nomd-common = { path = "crates/common", version = "=0.1.0-alpha.5" }
 nomd-migration = { path = "crates/migration", version = "=0.1.0-alpha.5" }
 nomd-entity = { path = "crates/entity", version = "=0.1.0-alpha.5" }
+nomd-frontend = { path = "crates/frontend", version = "=0.1.0-alpha.5", default-features = false }
 nomd-server = { path = "crates/server", version = "=0.1.0-alpha.5" }
 
 anyhow = "1"
@@ -38,11 +46,3 @@ hex = "0.4"
 clap = { version = "4", features = ["derive"] }
 directories = "6"
 rpassword = "7"
-
-# Size-optimised build of the web UI, used by `trunk build --release`
-# (data-cargo-profile-release in crates/frontend/index.html).
-[profile.wasm-release]
-inherits = "release"
-opt-level = "z"
-lto = true
-codegen-units = 1

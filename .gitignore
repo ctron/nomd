@@ -2,7 +2,6 @@
 /crates/frontend/target
 /crates/frontend/dist
 /crates/server/dist
-/crates/server/frontend.tar.gz
 /e2e/node_modules
 /e2e/test-results
 /data

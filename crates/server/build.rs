@@ -15,35 +15,23 @@ fn main() {
         println!("cargo:rerun-if-changed=dist");
         prebuilt
     } else {
-        let checkout = root.join("../frontend");
-        let source = if checkout.join("Cargo.toml").is_file() {
+        let source = PathBuf::from(nomd_frontend::SOURCE_DIR);
+        for file in [
+            ".cargo/config.toml",
+            "Cargo.toml",
+            "Trunk.toml",
+            "src",
+            "index.html",
+            "style.css",
+            "favicon.svg",
+        ] {
+            println!("cargo:rerun-if-changed={}", source.join(file).display());
+        }
+        if source == root.join("../frontend").canonicalize().unwrap_or_default() {
             println!("cargo:rerun-if-changed=../../Cargo.toml");
             println!("cargo:rerun-if-changed=../../Cargo.lock");
             println!("cargo:rerun-if-changed=../common");
-            for file in [
-                "Cargo.toml",
-                "Trunk.toml",
-                "src",
-                "index.html",
-                "style.css",
-                "favicon.svg",
-            ] {
-                println!("cargo:rerun-if-changed={}", checkout.join(file).display());
-            }
-            checkout
-        } else {
-            println!("cargo:rerun-if-changed=frontend.tar.gz");
-            let source = out.join("frontend");
-            if source.exists() {
-                fs::remove_dir_all(&source).expect("clear previous frontend sources");
-            }
-            let file =
-                fs::File::open(root.join("frontend.tar.gz")).expect("open packaged frontend");
-            tar::Archive::new(flate2::read::GzDecoder::new(file))
-                .unpack(&source)
-                .expect("extract packaged frontend");
-            source
-        };
+        }
 
         let dist = out.join("dist");
         let status = Command::new("trunk")

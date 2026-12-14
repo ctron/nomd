@@ -4,21 +4,45 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 description = "Web frontend for nomd"
+include = ["/.cargo/config.toml", "/Trunk.toml", "/index.html", "/style.css", "/favicon.svg", "/src/**"]
+
+[features]
+default = ["web"]
+web = [
+    "dep:nomd-common",
+    "dep:leptos",
+    "dep:leptos_router",
+    "dep:pulldown-cmark",
+    "dep:gloo-net",
+    "dep:serde",
+    "dep:console_error_panic_hook",
+    "dep:serde_json",
+    "dep:time",
+    "dep:send_wrapper",
+    "dep:wasm-bindgen",
+    "dep:wasm-bindgen-futures",
+    "dep:js-sys",
+    "dep:web-sys",
+]
+
+[[bin]]
+name = "nomd-frontend"
+path = "src/main.rs"
+required-features = ["web"]
 
 [dependencies]
-nomd-common = { workspace = true }
-leptos = { version = "0.8", features = ["csr"] }
-leptos_router = "0.8"
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-gloo-net = { version = "0.6", features = ["http", "json"] }
-serde = { version = "1", features = ["derive"] }
-console_error_panic_hook = "0.1"
-serde_json = "1"
-time = { workspace = true, features = ["serde-well-known"] }
-send_wrapper = "0.6"
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-js-sys = "0.3"
-web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "DomRect", "Element", "Document", "HtmlElement", "PointerEvent", "WheelEvent", "KeyboardEvent", "Navigator", "Clipboard", "Location", "DragEvent", "DataTransfer", "Storage"] }
+nomd-common = { workspace = true, optional = true }
+leptos = { version = "0.8", features = ["csr"], optional = true }
+leptos_router = { version = "0.8", optional = true }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"], optional = true }
+gloo-net = { version = "0.6", features = ["http", "json"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+console_error_panic_hook = { version = "0.1", optional = true }
+serde_json = { version = "1", optional = true }
+time = { workspace = true, features = ["serde-well-known"], optional = true }
+send_wrapper = { version = "0.6", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "DomRect", "Element", "Document", "HtmlElement", "PointerEvent", "WheelEvent", "KeyboardEvent", "Navigator", "Clipboard", "Location", "DragEvent", "DataTransfer", "Storage"], optional = true }

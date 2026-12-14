@@ -3073,6 +3073,7 @@ dependencies = [
  "hex",
  "nomd-common",
  "nomd-entity",
+ "nomd-frontend",
  "nomd-migration",
  "rand 0.9.5",
  "reqwest",

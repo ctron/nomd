@@ -46,31 +46,21 @@ container with systemd, and set `NOMD_INSTALL_TEST=1`.
 ## Releasing
 
 Releases are built by `.github/workflows/release.yaml` when a version tag is pushed.
+Run `just test` from the intended release checkout and use `cargo-release`
+to bump the workspace version, update the internal dependency pins, and
+create the version commit and tag. Use a pre-release suffix for a release
+candidate.
 
-1. Update the version in `Cargo.toml` under `[workspace.package]` and update each
-   `nomd-*` version pin under `[workspace.dependencies]` to match. All crates
-   inherit the workspace version, including the frontend.
-2. Refresh the dependencies:
+```sh
+cargo binstall cargo-release@1.1.7
+cargo release 0.1.0 --workspace --no-publish --no-push
+cargo release 0.1.0 --workspace --no-publish --no-push --execute
+git push --atomic origin main refs/tags/v0.1.0
+```
 
-   ```sh
-   cargo update
-   ```
-
-   Then run the tests (`just test`) and commit `Cargo.toml` and `Cargo.lock`.
-3. Tag that commit with the version, prefixed by `v`. Use a pre-release suffix for a release
-   candidate:
-
-   ```sh
-   git tag v0.1.0        # or v0.1.0-rc.1
-   ```
-
-   The tag must match the version in `Cargo.toml`: the workflow fails otherwise, before it builds
-   anything.
-4. Push the commit together with the tag:
-
-   ```sh
-   git push --atomic origin main v0.1.0
-   ```
+The first `cargo release` command previews the changes. If the workspace
+version is already set and committed, use `cargo release tag --workspace --execute`
+to create the tag for that version.
 
 The workflow builds the web UI once, then a plain `nomd` binary (no archive) for each target:
 
@@ -85,9 +75,9 @@ It then creates the GitHub release with notes generated from the merged pull req
 commits, and a `SHA256SUMS` file. A tag with a pre-release suffix (`v0.1.0-rc.1`) is marked as a
 pre-release; any other tag becomes the latest release.
 
-The GitHub builds reuse the Trunk output in `crates/server/dist`. The server
-crate bundles the frontend sources so a source install with `--features server`
-can run Trunk.
+The GitHub builds reuse the Trunk output in `crates/server/dist`. A source
+install with `--features server` builds the UI from the tracked sources
+distributed by the `nomd-frontend` crate.
 
 ### First crates.io release
 
@@ -98,43 +88,43 @@ with a crates.io token that can publish new crates.
 
 ```sh
 cargo login --registry crates-io
-bash scripts/publish-crates.sh
+PUBLISH_GRACE_SLEEP=120 cargo release publish --workspace --execute
 ```
 
-The script publishes `nomd-common`, `nomd-entity`, `nomd-migration`,
-`nomd-server`, and `nomd` in that order. If a release stops partway through,
-rerun it from the same commit to publish the remaining crates.
+One invocation publishes `nomd-common`, `nomd-entity`, `nomd-migration`,
+`nomd-frontend`, `nomd-server`, and `nomd` in dependency order. The initial
+release spaces out the six uploads to stay within the
+[crates.io new-crate rate limit](https://crates.io/docs/rate-limits). If
+publication stops partway through, rerun the same command from the same
+commit. cargo-release skips versions already in the registry.
 
 ### Subsequent crates.io releases
 
-In the settings for each of the five crates, add a
+In the settings for each of the six crates, add a
 [GitHub Actions trusted publisher](https://crates.io/docs/trusted-publishing)
 with repository owner `ctron`, repository `nomd`, and workflow filename
 `release.yaml`. Leave the environment field empty. Enable **Require Trusted
 Publishing** for each crate to enforce this for future releases.
 
 Set the GitHub Actions repository variable `CRATES_IO_TRUSTED_PUBLISHING` to
-`true` after configuring all five crates. Subsequent tags publish through
+`true` after configuring all six crates. Subsequent tags publish through
 GitHub Actions using a short-lived crates.io token after the GitHub release
 is available.
 
 ### Checking the packages
 
-To check the registry packages locally, stage the frontend and verify all five
-publishable crates together with Cargo 1.90 or later.
+To check the registry archives locally, use a clean checkout and Cargo 1.90
+or later.
 
 ```sh
-version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "nomd") | .version')
-bash scripts/stage-frontend.sh "$version" -p nomd-common --allow-dirty
-cargo publish --dry-run --locked --workspace --exclude nomd-frontend --allow-dirty
+cargo package --locked --workspace --no-verify
 ```
 
-`cargo package --locked --workspace --exclude nomd-frontend --allow-dirty` can run offline
-with a populated Cargo cache. If Cargo reports
-[`no hash listed`](https://github.com/rust-lang/cargo/issues/14396) for a
-workspace dependency, use `--no-verify` to create the archives and build
-from the extracted archives with local Cargo patches for the unpublished
-`nomd-*` dependencies.
+Cargo can create these archives offline with a populated cache.
+The publish workflow verifies each crate in order using registry dependencies,
+which avoids Cargo's
+[`no hash listed`](https://github.com/rust-lang/cargo/issues/14396) error
+when verifying workspace crates together before they exist in the registry.
 
 After publication, verify the release asset through crates.io with
 `cargo binstall --dry-run --strategies crate-meta-data nomd@VERSION`, replacing

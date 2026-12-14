@@ -5,10 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "HTTP API and web application server for nomd"
-include = ["/build.rs", "/src/**", "/tests/**", "/frontend.tar.gz"]
+include = ["/build.rs", "/src/**", "/tests/**"]
 
 [features]
-frontend = ["dep:rust-embed", "dep:flate2", "dep:tar"]
+frontend = ["dep:rust-embed", "dep:nomd-frontend"]
 
 [dependencies]
 nomd-common = { workspace = true, features = ["config"] }
@@ -37,8 +37,7 @@ flate2 = "1"
 actix-sse = "0.3.0"
 
 [build-dependencies]
-flate2 = { version = "1", optional = true }
-tar = { version = "0.4", optional = true }
+nomd-frontend = { workspace = true, optional = true }
 
 [dev-dependencies]
 form_urlencoded = "1"
