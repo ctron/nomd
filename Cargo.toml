@@ -12,17 +12,17 @@ members = [
 default-members = ["crates/nomd"]
 
 [workspace.package]
-version = "0.1.0-alpha.5"
+version = "0.1.0-beta.1"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/ctron/nomd"
 
 [workspace.dependencies]
-nomd-common = { path = "crates/common", version = "=0.1.0-alpha.5" }
-nomd-migration = { path = "crates/migration", version = "=0.1.0-alpha.5" }
-nomd-entity = { path = "crates/entity", version = "=0.1.0-alpha.5" }
-nomd-frontend = { path = "crates/frontend", version = "=0.1.0-alpha.5", default-features = false }
-nomd-server = { path = "crates/server", version = "=0.1.0-alpha.5" }
+nomd-common = { path = "crates/common", version = "=0.1.0-beta.1" }
+nomd-migration = { path = "crates/migration", version = "=0.1.0-beta.1" }
+nomd-entity = { path = "crates/entity", version = "=0.1.0-beta.1" }
+nomd-frontend = { path = "crates/frontend", version = "=0.1.0-beta.1", default-features = false }
+nomd-server = { path = "crates/server", version = "=0.1.0-beta.1" }
 
 anyhow = "1"
 thiserror = "2"
