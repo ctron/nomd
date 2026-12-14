@@ -151,6 +151,8 @@ jobs:
     needs: release
     if: vars.CRATES_IO_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-24.04
+    # crates.io's trusted publishers for nomd expect this environment
+    environment: release
     permissions:
       contents: read
       id-token: write

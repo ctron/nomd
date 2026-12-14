@@ -103,7 +103,7 @@ commit. cargo-release skips versions already in the registry.
 In the settings for each of the six crates, add a
 [GitHub Actions trusted publisher](https://crates.io/docs/trusted-publishing)
 with repository owner `ctron`, repository `nomd`, and workflow filename
-`release.yaml`. Leave the environment field empty. Enable **Require Trusted
+`release.yaml`, and the environment `release` (the publish job runs in it). Enable **Require Trusted
 Publishing** for each crate to enforce this for future releases.
 
 Set the GitHub Actions repository variable `CRATES_IO_TRUSTED_PUBLISHING` to
