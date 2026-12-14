@@ -48,7 +48,7 @@ async fn handle(
         serde_json::from_str(input)?
     } else {
         let adapter = adapter
-            .ok_or_else(|| anyhow::anyhow!("unknown agent {agent:?} (known: claude, codex, generic)"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown agent {agent:?} (known: claude, codex, opencode, generic)"))?;
         let payload = payload.ok_or_else(|| anyhow::anyhow!("the hook input is not JSON"))?;
         let opts = hooks::HookOptions {
             send_prompts: client.config.send_prompts,
@@ -59,7 +59,7 @@ async fn handle(
         };
         if opts.send_messages
             && r.state == Some(nomd_common::api::SessionState::Active)
-            && let Some((message, at)) = hooks::last_assistant_message(adapter.agent(), payload)
+            && let Some((message, at)) = adapter.message(payload)
         {
             r.last_message = Some(message);
             r.last_message_at = Some(at);

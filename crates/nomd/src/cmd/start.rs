@@ -13,6 +13,14 @@ fn new_uuid() -> String {
     format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
 }
 
+/// A new session id for the agent: opencode's start with `ses_`.
+fn new_session_id(agent: StartAgent) -> String {
+    match agent {
+        StartAgent::Opencode => format!("ses_{}", new_uuid().replace('-', "")),
+        _ => new_uuid(),
+    }
+}
+
 /// The command line from the agent's `start_cmd` template.
 fn command(template: &str, prompt: &str, session_id: Option<&str>) -> String {
     template
@@ -32,7 +40,7 @@ pub async fn launch(
         .and_then(|a| a.start_cmd.clone())
         .or_else(|| nomd_common::config::ClientConfig::default().agents.get(agent.as_str())?.start_cmd.clone())
         .ok_or_else(|| anyhow::anyhow!("don't know how to start {agent}: set agents.{agent}.start_cmd in the client config"))?;
-    let session_id = template.contains("{session_id}").then(new_uuid);
+    let session_id = template.contains("{session_id}").then(|| new_session_id(agent));
     let new = NewStart { agent, session_id: session_id.clone(), force, from_session };
     // refused when the card has a session (or one is starting); the message says what to do
     let ticket = client.start(card, &new).await?;
@@ -69,6 +77,14 @@ mod tests {
         assert_eq!(&u[14..15], "4");
         assert!(u.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
         assert_ne!(u, new_uuid());
+    }
+
+    #[test]
+    fn opencode_session_ids() {
+        let id = new_session_id(StartAgent::Opencode);
+        assert!(id.starts_with("ses_") && id.len() == 36, "{id}");
+        assert!(id[4..].chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(new_session_id(StartAgent::Claude).len(), 36);
     }
 
     #[test]

@@ -9,6 +9,10 @@ use std::process::{Command, Stdio};
 /// The hooks templates, with `nomd hook <agent>` as command.
 const CLAUDE_HOOKS: &str = include_str!("../hooks/claude-code.json");
 const CODEX_HOOKS: &str = include_str!("../hooks/codex.json");
+/// opencode has no hook commands: a plugin follows its events and calls the
+/// command(s) in the `nomd.json` next to it, which has the layout of the hooks.
+const OPENCODE_HOOKS: &str = include_str!("../hooks/opencode.json");
+const OPENCODE_PLUGIN: &str = include_str!("../hooks/opencode.js");
 
 #[derive(Subcommand)]
 pub enum AgentCmd {
@@ -37,17 +41,20 @@ pub enum Agent {
     Claude,
     /// OpenAI Codex CLI (0.124 or later)
     Codex,
+    /// opencode (v2)
+    Opencode,
 }
 
 impl Agent {
     #[cfg(feature = "server")]
-    pub const ALL: [Agent; 2] = [Agent::Claude, Agent::Codex];
+    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Opencode];
 
     #[cfg(feature = "server")]
     pub fn title(self) -> &'static str {
         match self {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
+            Self::Opencode => "opencode",
         }
     }
 
@@ -56,6 +63,7 @@ impl Agent {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Opencode => "opencode",
         }
     }
 
@@ -63,15 +71,18 @@ impl Agent {
         match self {
             Self::Claude => CLAUDE_HOOKS,
             Self::Codex => CODEX_HOOKS,
+            Self::Opencode => OPENCODE_HOOKS,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Scope {
-    /// For you, in all projects (~/.claude/settings.json, ~/.codex/hooks.json)
+    /// For you, in all projects (~/.claude/settings.json, ~/.codex/hooks.json,
+    /// ~/.config/opencode/plugins/nomd)
     User,
-    /// Shared in this project (.claude/settings.json, .codex/hooks.json)
+    /// Shared in this project (.claude/settings.json, .codex/hooks.json,
+    /// .opencode/plugins/nomd)
     Project,
     /// Only for you in this project (.claude/settings.local.json; Claude only)
     Local,
@@ -157,6 +168,121 @@ fn codex_hooks_path(scope: Scope) -> anyhow::Result<PathBuf> {
     })
 }
 
+/// opencode's config directory: `OPENCODE_CONFIG_DIR`, else `opencode` in
+/// the XDG config directory (also on macOS and Windows).
+fn opencode_config_dir() -> anyhow::Result<PathBuf> {
+    if let Some(d) = std::env::var_os("OPENCODE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(d));
+    }
+    let config = match std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d),
+        None => directories::BaseDirs::new()
+            .context("cannot determine the home directory")?
+            .home_dir()
+            .join(".config"),
+    };
+    Ok(config.join("opencode"))
+}
+
+/// The directory of nomd's opencode plugin.
+fn opencode_plugin_dir(scope: Scope) -> anyhow::Result<PathBuf> {
+    Ok(match scope {
+        Scope::User => opencode_config_dir()?,
+        Scope::Project => PathBuf::from(".opencode"),
+        Scope::Local => bail!("opencode has no local scope; use --scope user or --scope project"),
+    }
+    .join("plugins")
+    .join("nomd"))
+}
+
+/// The command of the `nomd` MCP server in opencode's config files of the
+/// scope (`opencode.json`, `opencode.jsonc`, `config.json`; JSON with comments).
+fn opencode_mcp_command(scope: Scope) -> Option<Vec<String>> {
+    let dirs = match scope {
+        Scope::User => vec![opencode_config_dir().ok()?],
+        Scope::Project => vec![PathBuf::from("."), PathBuf::from(".opencode")],
+        Scope::Local => return None,
+    };
+    dirs.iter()
+        .flat_map(|d| ["opencode.json", "opencode.jsonc", "config.json"].map(|f| d.join(f)))
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .filter_map(|text| serde_json::from_str::<Value>(&strip_jsonc(&text)).ok())
+        .find_map(|config| {
+            // v2: mcp.servers.<name>; v1: mcp.<name>
+            let server = config.pointer("/mcp/servers/nomd").or_else(|| config.pointer("/mcp/nomd"))?;
+            server
+                .get("command")?
+                .as_array()?
+                .iter()
+                .map(|w| w.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+        })
+}
+
+/// JSON with comments and trailing commas as plain JSON.
+fn strip_jsonc(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                out.push(c);
+                while let Some(c) = chars.next() {
+                    out.push(c);
+                    match c {
+                        '\\' => out.extend(chars.next()),
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        out.push(c);
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut last = ' ';
+                for c in chars.by_ref() {
+                    if last == '*' && c == '/' {
+                        break;
+                    }
+                    last = c;
+                }
+                out.push(' ');
+            }
+            ',' => {
+                // drop a trailing comma
+                let rest: String = chars.clone().collect();
+                let next = strip_jsonc_lookahead(&rest);
+                if !matches!(next, Some('}' | ']')) {
+                    out.push(c);
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The next significant character, skipping whitespace and comments.
+fn strip_jsonc_lookahead(rest: &str) -> Option<char> {
+    let mut rest = rest.trim_start();
+    loop {
+        if let Some(r) = rest.strip_prefix("//") {
+            rest = r.split_once('\n').map_or("", |(_, r)| r).trim_start();
+        } else if let Some(r) = rest.strip_prefix("/*") {
+            rest = r.split_once("*/").map_or("", |(_, r)| r).trim_start();
+        } else {
+            return rest.chars().next();
+        }
+    }
+}
+
 /// Is this a nomd hook entry for the agent (whatever path or config it was
 /// installed with)?
 fn is_nomd_hook(hook: &Value, agent: Agent) -> bool {
@@ -195,6 +321,7 @@ pub fn merge_hooks(settings: &mut Value, agent: Agent, command: &str) -> anyhow:
                 let (question, plan) = match agent {
                     Agent::Claude => ("AskUserQuestion", "TodoWrite"),
                     Agent::Codex => ("request_user_input", "update_plan"),
+                    Agent::Opencode => ("question", "todowrite"),
                 };
                 existing.retain_mut(|g| {
                     if let Some(old_matcher) = g.get("matcher").and_then(Value::as_str)
@@ -303,10 +430,20 @@ pub fn init(
     let nomd = shell_line(&nomd_words);
 
     // hooks
-    let path = match agent {
-        Agent::Claude => claude_settings_path(scope)?,
-        Agent::Codex => codex_hooks_path(scope)?,
-    };
+    let path = hooks_path(agent, scope)?;
+    if agent == Agent::Opencode {
+        let plugin = path.with_file_name("index.js");
+        let current = std::fs::read_to_string(&plugin).ok();
+        if current.as_deref() == Some(OPENCODE_PLUGIN) {
+            println!("Plugin: already set up in {}", plugin.display());
+        } else if dry_run {
+            println!("Plugin: would write {}", plugin.display());
+        } else {
+            std::fs::create_dir_all(path.parent().expect("in the plugin directory"))?;
+            std::fs::write(&plugin, OPENCODE_PLUGIN)?;
+            println!("Plugin: wrote {}", plugin.display());
+        }
+    }
     let mut settings = match std::fs::read_to_string(&path) {
         Ok(text) if text.trim().is_empty() => Value::Object(Map::new()),
         Ok(text) => serde_json::from_str(&text)
@@ -331,17 +468,30 @@ pub fn init(
             Agent::Claude => vec!["mcp", "add", "--scope", scope.as_str(), "nomd", "--"],
             // Codex keeps MCP servers in its user config only
             Agent::Codex => vec!["mcp", "add", "nomd", "--"],
+            Agent::Opencode if scope == Scope::User => vec!["mcp", "add", "--global", "nomd", "--"],
+            Agent::Opencode => vec!["mcp", "add", "nomd", "--"],
         };
         let manual = format!("{cli} {} {nomd} mcp", args.join(" "));
-        let registered = Command::new(cli)
-            .args(["mcp", "get", "nomd"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let registered = match agent {
+            // `opencode mcp list` connects to the servers: read its config
+            Agent::Opencode => Command::new(cli)
+                .arg("--version")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| (opencode_mcp_command(scope).is_some() && s.success(), s)),
+            _ => Command::new(cli)
+                .args(["mcp", "get", "nomd"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| (s.success(), s)),
+        };
         match registered {
             Err(_) => println!("MCP: `{cli}` not found on the PATH; register the server with:\n  {manual}"),
-            Ok(s) if s.success() => println!("MCP: server \"nomd\" is already registered"),
+            Ok((true, _)) => println!("MCP: server \"nomd\" is already registered"),
             Ok(_) if dry_run => println!("MCP: would run `{manual}`"),
             Ok(_) => {
                 let mut cmd = Command::new(cli);
@@ -350,7 +500,7 @@ pub fn init(
                 let status = cmd.stdin(Stdio::null()).status()?;
                 if status.success() {
                     let scope = match agent {
-                        Agent::Claude => scope.as_str(),
+                        Agent::Claude | Agent::Opencode => scope.as_str(),
                         Agent::Codex => "user",
                     };
                     println!("MCP: registered server \"nomd\" ({scope} scope)");
@@ -367,17 +517,20 @@ pub fn init(
             Agent::Codex => println!(
                 "Codex runs new hooks only once you trust them: start codex and review them with /hooks."
             ),
+            Agent::Opencode => {
+                println!("Restart the opencode service to load the plugin: opencode service restart")
+            }
         }
     }
     Ok(())
 }
 
-#[cfg(feature = "server")]
-/// The settings file of an agent's hooks.
+/// The settings file of an agent's hooks (for opencode: of its nomd plugin).
 pub fn hooks_path(agent: Agent, scope: Scope) -> anyhow::Result<PathBuf> {
     match agent {
         Agent::Claude => claude_settings_path(scope),
         Agent::Codex => codex_hooks_path(scope),
+        Agent::Opencode => Ok(opencode_plugin_dir(scope)?.join("nomd.json")),
     }
 }
 
@@ -495,6 +648,7 @@ pub fn mcp_program(agent: Agent) -> Option<String> {
             let t: toml::Table = toml::from_str(&std::fs::read_to_string(dir.join("config.toml")).ok()?).ok()?;
             t.get("mcp_servers")?.get("nomd")?.get("command")?.as_str().map(str::to_string)
         }
+        Agent::Opencode => opencode_mcp_command(Scope::User)?.into_iter().next(),
     }
 }
 
@@ -505,10 +659,14 @@ pub fn reregister_mcp(agent: Agent, nomd_words: &[String]) -> anyhow::Result<()>
     let scope: &[&str] = match agent {
         Agent::Claude => &["--scope", "user"],
         Agent::Codex => &[],
+        Agent::Opencode => &["--global"],
     };
     let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    quiet(Command::new(cli).args(["mcp", "remove"]).args(scope).arg("nomd"))
-        .with_context(|| format!("running {cli}"))?;
+    // opencode has no `mcp remove`; its `mcp add` replaces the server
+    if agent != Agent::Opencode {
+        quiet(Command::new(cli).args(["mcp", "remove"]).args(scope).arg("nomd"))
+            .with_context(|| format!("running {cli}"))?;
+    }
     let status = quiet(Command::new(cli).args(["mcp", "add"]).args(scope).args(["nomd", "--"]).args(nomd_words).arg("mcp"))?;
     if !status.success() {
         bail!("`{cli} mcp add` failed");
@@ -648,6 +806,34 @@ mod tests {
         let other = json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook claude"}]}]}});
         assert!(!misses_tool_hooks(&other, Agent::Claude));
         assert!(!misses_tool_hooks(&json!({}), Agent::Claude));
+    }
+
+    #[test]
+    fn opencode_hooks_file() {
+        let mut s = json!({});
+        let added = merge_hooks(&mut s, Agent::Opencode, "/opt/nomd --config /c.toml hook opencode").unwrap();
+        assert_eq!(added, ["event"]);
+        assert_eq!(s["hooks"]["event"][0]["hooks"][0]["command"], json!("/opt/nomd --config /c.toml hook opencode"));
+        assert!(merge_hooks(&mut s, Agent::Opencode, "nomd hook opencode").unwrap().is_empty());
+        assert!(!is_nomd_hook(&json!({"command": "nomd hook opencode"}), Agent::Codex));
+        // the plugin reads the commands from there
+        assert!(OPENCODE_PLUGIN.contains("nomd.json") && OPENCODE_PLUGIN.contains(".hooks?.event"));
+        assert!(opencode_plugin_dir(Scope::Local).is_err());
+        assert_eq!(opencode_plugin_dir(Scope::Project).unwrap(), Path::new(".opencode/plugins/nomd"));
+    }
+
+    #[test]
+    fn jsonc() {
+        let text = r#"{
+          // a comment, with "quotes"
+          "url": "http://x//y", /* block, */
+          "mcp": {"servers": {"nomd": {"type": "local", "command": ["nomd", "mcp",],},},},
+        }"#;
+        let v: Value = serde_json::from_str(&strip_jsonc(text)).unwrap();
+        assert_eq!(v["url"], json!("http://x//y"));
+        assert_eq!(v.pointer("/mcp/servers/nomd/command/1"), Some(&json!("mcp")));
+        assert_eq!(strip_jsonc(r#"["a\"", "b"]"#), r#"["a\"", "b"]"#);
+        assert_eq!(strip_jsonc("[1, // x\n]"), "[1 \n]");
     }
 
     #[test]

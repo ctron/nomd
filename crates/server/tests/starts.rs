@@ -295,3 +295,24 @@ async fn session_card_dropped_on_a_card() {
     let r = call!(app, patch, &ta, format!("/api/nodes/{}", dep.id), json!({"session": s2.id}));
     assert_eq!(r.status(), StatusCode::CONFLICT);
 }
+
+/// opencode is started with a preset session id of its own format.
+#[actix_web::test]
+async fn opencode_session_ids() {
+    let (db, ta, _tb) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+    let laptop = machine!(app, "alice", "correct horse", "laptop");
+    let work: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Work"}));
+    let card: Node = json_of!(app, post, &ta, format!("/api/desks/{}/nodes", work.id), json!({"title": "Port it"}));
+    let start = format!("/api/nodes/{}/start", card.id);
+    for bad in ["ses_", "ses_a b", "ses_a;rm", "xyz_0123"] {
+        let r = call!(app, post, &laptop, start, json!({"agent": "opencode", "session_id": bad}));
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let sid = "ses_0f3e7d1f2a114b2c9a436b8e6f1c2a52";
+    let _: StartTicket = json_of!(app, post, &laptop, start, json!({"agent": "opencode", "session_id": sid}));
+    let s: Session = json_of!(app, post, &laptop, "/api/sessions/report", json!({"agent": "opencode", "external_id": sid, "event": "prompt"}));
+    let n: Node = json_of!(app, get, &ta, format!("/api/nodes/{}", card.id), json!({}));
+    assert_eq!(n.session_id, Some(s.id));
+}

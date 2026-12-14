@@ -1,7 +1,7 @@
 # Coding-agent sessions
 
-nomd tracks the sessions of coding agents (Claude Code, OpenAI Codex CLI, or anything that can
-report) next to the work they belong to: their state, todos, machine, directory and branch, and how
+nomd tracks the sessions of coding agents (Claude Code, OpenAI Codex CLI, opencode, or anything
+that can report) next to the work they belong to: their state, todos, machine, directory and branch, and how
 to resume them.
 
 ## Connecting a machine
@@ -17,6 +17,7 @@ Then connect the agents (see [adapters](../adapters) for the details and other a
 ```sh
 nomd agent init claude   # Claude Code: hooks + MCP server, see `--help` for scopes
 nomd agent init codex    # OpenAI Codex CLI: the same (then trust the hooks with /hooks in codex)
+nomd agent init opencode # opencode (v2): a plugin + MCP server (then `opencode service restart`)
 ```
 
 ## Sessions on the desk
@@ -34,7 +35,7 @@ is not working.
 The side panel of a card offers a command to start an agent for it, e.g.
 
 ```sh
-nomd start 42 --agent claude   # or --agent codex; run it in the project's directory
+nomd start 42 --agent claude   # or --agent codex, opencode; run it in the project's directory
 ```
 
 The agent gets the card (title, notes, references and the handoff notes of the cards it depends on)
@@ -51,7 +52,7 @@ Through MCP the agent can set the card to done or blocked.
 - How each agent is started is `start_cmd` in the client config (`{prompt}`, and `{session_id}` for
   agents that accept a preset session id).
 
-nomd knows the started session by the session id it preset (Claude Code), by a token in the
+nomd knows the started session by the session id it preset (Claude Code, opencode), by a token in the
 environment (`NOMD_START`, passed on by `nomd hook`), or by its first prompt: within ten minutes,
 from the same machine and agent. Codex needs the last one, as it runs its hooks in a shared
 background process that doesn't see the environment of the `codex` you started.
@@ -59,7 +60,7 @@ background process that doesn't see the environment of the `codex` you started.
 ## Hand off a card
 
 Save a handoff note on the card's **Agent** tab, or have the current agent save it
-with `set_session_summary`. Under **Resume**, select Claude or Codex and copy the
+with `set_session_summary`. Under **Resume**, select Claude, Codex or opencode and copy the
 command. Run it in the project checkout on a machine connected to the same NOMD
 server. For example, to continue card 42 from session 12 with Codex:
 

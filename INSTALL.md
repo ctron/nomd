@@ -68,7 +68,8 @@ cargo install --locked nomd --features server
 For a pre-release source install, also pass `--version VERSION` with its suffix.
 
 With the client, use `nomd login --server URL` to connect to an existing server
-and `nomd agent init codex` or `nomd agent init claude` to configure your agent.
+and `nomd agent init claude`, `nomd agent init codex` or `nomd agent init opencode` to configure
+your agent.
 
 ## Personal install
 
@@ -88,7 +89,7 @@ and `nomd agent init codex` or `nomd agent init claude` to configure your agent.
 6. **Installing the background service**, which starts the server now and whenever you log in.
 7. **Logging this machine in**, so the command line client and the agents can talk to the server
    (uses the user from step 4, without asking again).
-8. **Setting up coding agents** that are installed (Claude Code, Codex): the hooks that report
+8. **Setting up coding agents** that are installed (Claude Code, Codex, opencode): the hooks that report
    their sessions, and the nomd MCP server.
 
 At the end it prints the URL to open, usually http://localhost:8080.
@@ -241,6 +242,7 @@ running a server. The same by hand:
 nomd login --server http://myhost:8080
 nomd agent init claude
 nomd agent init codex
+nomd agent init opencode
 ```
 
 ## Changing settings later
@@ -351,8 +353,9 @@ rm -r ~/Library/'Application Support'/nomd ~/Library/Caches/nomd ~/Library/Logs/
 ```
 
 Then delete the binary (`~/.local/bin/nomd`), remove the `nomd` hook entries from the agents'
-settings (`~/.claude/settings.json`, `~/.codex/hooks.json`) and the MCP server
-(`claude mcp remove nomd`, `codex mcp remove nomd`).
+settings (`~/.claude/settings.json`, `~/.codex/hooks.json`), nomd's opencode plugin
+(`~/.config/opencode/plugins/nomd`) and the MCP server (`claude mcp remove nomd`,
+`codex mcp remove nomd`, `"nomd"` under `mcp.servers` in `~/.config/opencode/opencode.json`).
 
 ## Manual setup
 

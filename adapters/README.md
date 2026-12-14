@@ -4,9 +4,10 @@
 |---|---|---|
 | Claude Code | hooks → `nomd hook claude` | [ready](claude-code) |
 | OpenAI Codex CLI | hooks → `nomd hook codex` | [ready](codex) |
+| opencode (v2) | plugin → `nomd hook opencode` | [ready](opencode) |
 | any | `nomd report …` or a `SessionReport` JSON piped into `nomd hook generic` | ready |
 | any MCP client | `nomd mcp` (stdio): desk tools + session handoff notes | ready |
-| opencode, Mistral Vibe | planned | – |
+| Mistral Vibe | planned | – |
 
 A `SessionReport` (all fields but `agent` and `external_id` are optional):
 

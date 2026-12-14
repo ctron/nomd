@@ -261,6 +261,7 @@ string_enum!(
     StartAgent {
         Claude = "claude",
         Codex = "codex",
+        Opencode = "opencode",
     } default Claude
 );
 

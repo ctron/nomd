@@ -273,7 +273,7 @@ impl Default for ClientConfig {
     fn default() -> Self {
         let agents = [
             ("claude", "claude --resume {session_id}", Some("claude --session-id {session_id} {prompt}")),
-            ("opencode", "opencode --session {session_id}", None),
+            ("opencode", "opencode --session {session_id}", Some("opencode --session {session_id} --prompt {prompt}")),
             ("codex", "codex resume {session_id}", Some("codex {prompt}")),
             ("vibe", "vibe --resume {session_id}", None),
         ]
@@ -329,6 +329,7 @@ start_cmd = "claude --session-id {session_id} {prompt}"
 
 [agents.opencode]
 resume_cmd = "opencode --session {session_id}"
+start_cmd = "opencode --session {session_id} --prompt {prompt}"
 
 [agents.codex]
 resume_cmd = "codex resume {session_id}"

@@ -28,12 +28,17 @@ pub trait AgentAdapter {
     fn reply(&self, _payload: &Value) -> Option<&'static str> {
         None
     }
+    /// The latest user-visible assistant message, with the time it was written.
+    fn message(&self, payload: &Value) -> Option<(String, OffsetDateTime)> {
+        last_assistant_message(self.agent(), payload)
+    }
 }
 
 pub fn adapter(name: &str) -> Option<Box<dyn AgentAdapter>> {
     match name {
         "claude" | "claude-code" => Some(Box::new(ClaudeCode)),
         "codex" => Some(Box::new(Codex)),
+        "opencode" => Some(Box::new(Opencode)),
         _ => None,
     }
 }
@@ -233,6 +238,139 @@ impl AgentAdapter for Codex {
     /// Stop and SubagentStop expect JSON on stdout; `{}` lets Codex stop.
     fn reply(&self, v: &Value) -> Option<&'static str> {
         matches!(v.get("hook_event_name").and_then(Value::as_str), Some("Stop" | "SubagentStop")).then_some("{}")
+    }
+}
+
+/// opencode (v2): the events of its sessions, forwarded by nomd's opencode
+/// plugin (`hooks/opencode.js`). Besides the event (`type`, `created` in
+/// milliseconds, `data`), the plugin adds `session_id`, `cwd`, `tool_name`
+/// (tool events) and `last_assistant_message` (the latest text of the turn).
+pub struct Opencode;
+
+impl AgentAdapter for Opencode {
+    fn agent(&self) -> &'static str {
+        "opencode"
+    }
+
+    fn parse(&self, v: &Value, opts: &HookOptions) -> Option<SessionReport> {
+        let external_id = str_field(v, "session_id")?;
+        let event = str_field(v, "type")?;
+        let data = v.get("data").unwrap_or(&Value::Null);
+        let mut r = SessionReport {
+            agent: self.agent().into(),
+            external_id,
+            cwd: str_field(v, "cwd"),
+            ..Default::default()
+        };
+        match event.as_str() {
+            "session.created" => {
+                r.state = Some(SessionState::Active);
+                r.event = Some("start".into());
+                r.title = str_field(data, "title");
+            }
+            "session.renamed" => r.title = Some(str_field(data, "title")?),
+            "session.inbox.enqueued" => {
+                let item = data.get("item")?;
+                if item.get("type").and_then(Value::as_str) != Some("user") {
+                    return None;
+                }
+                r.state = Some(SessionState::Active);
+                r.event = Some("prompt".into());
+                let prompt = item.get("payload").and_then(|p| str_field(p, "text"));
+                // recognizes the first prompt of `nomd start`, even when prompts aren't sent
+                r.prompt_hash = prompt.as_deref().map(nomd_common::start::prompt_hash);
+                if opts.send_prompts {
+                    r.prompt = prompt;
+                }
+            }
+            "session.execution.started" => {
+                r.state = Some(SessionState::Active);
+                r.event = Some("busy".into());
+            }
+            "session.tool.called" => {
+                let tool = str_field(v, "tool_name")?;
+                match data.pointer("/input/todos").and_then(parse_todos) {
+                    Some(todos) if tool == "todowrite" => {
+                        r.state = Some(SessionState::Active);
+                        r.todos = Some(todos);
+                        r.event = Some("todos".into());
+                    }
+                    // the question tool asks with a form (see below)
+                    _ if tool == "question" => return None,
+                    _ => {
+                        r.state = Some(SessionState::Active);
+                        r.activity = Some(opencode_tool_activity(&tool));
+                    }
+                }
+            }
+            // lets the server clear a pending approval
+            "session.tool.success" | "session.tool.failed" => r.event = Some("tool_finished".into()),
+            "permission.asked" => {
+                r.state = Some(SessionState::Waiting);
+                r.event = Some("permission".into());
+                r.activity = Some(APPROVAL_NEEDED.into());
+            }
+            "permission.replied" | "form.replied" | "form.cancelled" => {
+                r.state = Some(SessionState::Active);
+                r.event = Some("answered".into());
+            }
+            "form.created" => {
+                r.state = Some(SessionState::Waiting);
+                r.event = Some("question".into());
+                if opts.send_messages {
+                    let form = data.get("form")?;
+                    let fields: Vec<String> = form
+                        .get("fields")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter(|f| f.get("hidden") != Some(&Value::Bool(true)))
+                        .filter_map(|f| str_field(f, "title").or_else(|| str_field(f, "description")))
+                        .collect();
+                    r.activity = if fields.is_empty() { str_field(form, "title") } else { Some(fields.join("\n")) };
+                }
+            }
+            "session.execution.succeeded" => stopped(&mut r, v, opts),
+            "session.execution.failed" => {
+                r.state = Some(SessionState::Idle);
+                r.event = Some("failed".into());
+                if opts.send_messages {
+                    r.last_message = data.pointer("/error/message").and_then(Value::as_str).map(str::to_string);
+                }
+            }
+            "session.execution.interrupted" => {
+                r.state = Some(SessionState::Idle);
+                r.event = Some("interrupt".into());
+            }
+            "session.archived" | "session.deleted" => {
+                r.state = Some(SessionState::Ended);
+                r.event = Some(format!("end:{}", event.trim_start_matches("session.")));
+            }
+            "session.compaction.started" => r.event = Some("compact".into()),
+            _ => return None,
+        }
+        Some(r)
+    }
+
+    /// The plugin sends the latest text of the turn along.
+    fn message(&self, v: &Value) -> Option<(String, OffsetDateTime)> {
+        let text = str_field(v, "last_assistant_message")?;
+        let ms = v.get("created")?.as_i64()?;
+        let at = OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()?;
+        (!text.trim().is_empty()).then_some((text, at))
+    }
+}
+
+fn opencode_tool_activity(tool: &str) -> String {
+    match tool {
+        "shell" | "execute" => "Running a command".into(),
+        "read" => "Reading a file".into(),
+        "edit" | "write" | "patch" => "Editing files".into(),
+        "grep" | "glob" => "Searching files".into(),
+        "webfetch" | "websearch" => "Searching the web".into(),
+        "subagent" => "Running a subagent".into(),
+        "todowrite" => "Updating the plan".into(),
+        _ => format!("Using {tool}"),
     }
 }
 
@@ -540,6 +678,80 @@ mod tests {
 
         assert_eq!(Codex.reply(&base("Stop")), Some("{}"));
         assert_eq!(Codex.reply(&base("UserPromptSubmit")), None);
+    }
+
+    #[test]
+    fn opencode_session_lifecycle() {
+        let ev = |kind: &str, data: Value| json!({
+            "id": "evt_1", "created": 1_797_265_322_441_i64, "type": kind, "data": data,
+            "session_id": "ses_1", "cwd": "/src/x"
+        });
+        let p = |v: Value| Opencode.parse(&v, &OPTS);
+        let quiet = HookOptions { send_prompts: false, send_messages: false };
+
+        let r = p(ev("session.created", json!({"sessionID": "ses_1", "slug": "brave-orchid", "title": "Port it"}))).unwrap();
+        assert_eq!((r.agent.as_str(), r.external_id.as_str(), r.cwd.as_deref()), ("opencode", "ses_1", Some("/src/x")));
+        assert_eq!((r.state, r.event.as_deref(), r.title.as_deref()), (Some(SessionState::Active), Some("start"), Some("Port it")));
+        assert_eq!(p(ev("session.renamed", json!({"sessionID": "ses_1", "title": "Better"}))).unwrap().title.as_deref(), Some("Better"));
+
+        let prompt = ev("session.inbox.enqueued", json!({"sessionID": "ses_1", "item": {"type": "user", "payload": {"text": "fix it", "files": []}, "delivery": "steer"}}));
+        let r = p(prompt.clone()).unwrap();
+        assert_eq!((r.state, r.event.as_deref(), r.prompt.as_deref()), (Some(SessionState::Active), Some("prompt"), Some("fix it")));
+        let r = Opencode.parse(&prompt, &quiet).unwrap();
+        assert_eq!((r.prompt, r.prompt_hash), (None, Some(nomd_common::start::prompt_hash("fix it"))));
+        assert!(p(ev("session.inbox.enqueued", json!({"sessionID": "ses_1", "item": {"type": "synthetic", "payload": {}}}))).is_none());
+
+        let tool = |kind: &str, name: &str, data: Value| {
+            let mut v = ev(kind, data);
+            v["tool_name"] = json!(name);
+            p(v)
+        };
+        let r = tool("session.tool.called", "shell", json!({"id": "c1", "input": {"command": "ls"}})).unwrap();
+        assert_eq!((r.state, r.activity.as_deref()), (Some(SessionState::Active), Some("Running a command")));
+        let r = tool("session.tool.called", "todowrite", json!({"id": "c2", "input": {"todos": [
+            {"content": "Read docs", "status": "completed"},
+            {"content": "Write adapter", "status": "in_progress"},
+            {"content": "Dropped", "status": "cancelled"}
+        ]}})).unwrap();
+        let todos = r.todos.unwrap();
+        assert_eq!(todos[1], Todo { content: "Write adapter".into(), status: TodoStatus::InProgress });
+        assert!(tool("session.tool.called", "question", json!({"id": "c3", "input": {}})).is_none());
+        let r = tool("session.tool.success", "shell", json!({"id": "c1", "content": []})).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (None, Some("tool_finished")));
+        assert!(p(ev("session.tool.called", json!({"id": "c9"}))).is_none(), "no tool name");
+
+        let r = p(ev("permission.asked", json!({"id": "per_1", "sessionID": "ses_1", "action": "bash", "resources": ["ls"]}))).unwrap();
+        assert_eq!((r.state, r.activity.as_deref()), (Some(SessionState::Waiting), Some(APPROVAL_NEEDED)));
+        assert_eq!(p(ev("permission.replied", json!({"sessionID": "ses_1", "requestID": "per_1", "reply": "once"}))).unwrap().state, Some(SessionState::Active));
+
+        let form = ev("form.created", json!({"form": {"id": "frm_1", "sessionID": "ses_1", "title": "Questions", "fields": [
+            {"key": "a", "type": "string", "title": "Which version?"},
+            {"key": "b", "type": "string", "title": "Hidden", "hidden": true},
+            {"key": "c", "type": "multiselect", "title": "Which targets?", "options": []}
+        ]}}));
+        let r = p(form.clone()).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Waiting), Some("question")));
+        assert_eq!(r.activity.as_deref(), Some("Which version?\nWhich targets?"));
+        assert_eq!(Opencode.parse(&form, &quiet).unwrap().activity, None);
+        assert_eq!(p(ev("form.replied", json!({"id": "frm_1", "sessionID": "ses_1", "answer": {}}))).unwrap().event.as_deref(), Some("answered"));
+
+        let mut done = ev("session.execution.succeeded", json!({"sessionID": "ses_1"}));
+        done["last_assistant_message"] = json!("All tests pass.");
+        let r = p(done.clone()).unwrap();
+        assert_eq!((r.state, r.last_message.as_deref()), (Some(SessionState::Idle), Some("All tests pass.")));
+        let (text, at) = Opencode.message(&done).unwrap();
+        assert_eq!((text.as_str(), at.unix_timestamp()), ("All tests pass.", 1_797_265_322));
+        done["last_assistant_message"] = json!("Shall I commit?");
+        assert_eq!(p(done).unwrap().state, Some(SessionState::FollowUp));
+
+        let r = p(ev("session.execution.failed", json!({"sessionID": "ses_1", "error": {"type": "provider.auth", "message": "key expired"}}))).unwrap();
+        assert_eq!((r.state, r.last_message.as_deref()), (Some(SessionState::Idle), Some("key expired")));
+        let r = p(ev("session.execution.interrupted", json!({"sessionID": "ses_1", "reason": "user"}))).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Idle), Some("interrupt")));
+        let r = p(ev("session.archived", json!({"sessionID": "ses_1"}))).unwrap();
+        assert_eq!((r.state, r.event.as_deref()), (Some(SessionState::Ended), Some("end:archived")));
+        assert!(p(ev("session.step.started", json!({"sessionID": "ses_1"}))).is_none());
+        assert!(adapter("opencode").is_some());
     }
 
     #[test]

@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "event": [
+      {"hooks": [{"type": "command", "command": "nomd hook opencode", "timeout": 5}]}
+    ]
+  }
+}

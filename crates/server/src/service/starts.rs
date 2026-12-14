@@ -32,8 +32,13 @@ fn ago(secs: i64) -> String {
     }
 }
 
+/// A UUID, or an opencode session id (`ses_` and letters or digits).
 fn valid_session_id(id: &str) -> bool {
-    id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+    let uuid = id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    let opencode = id
+        .strip_prefix("ses_")
+        .is_some_and(|rest| (1..=60).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_alphanumeric()));
+    uuid || opencode
 }
 
 pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart) -> Result<StartTicket, ApiError> {
@@ -42,7 +47,7 @@ pub async fn create(ctx: &Ctx<'_>, machine_id: i64, node_id: i64, new: NewStart)
         return Err(ApiError::BadRequest("a desk link cannot be started".into()));
     }
     if new.session_id.as_deref().is_some_and(|s| !valid_session_id(s)) {
-        return Err(ApiError::BadRequest("the session id must be a UUID".into()));
+        return Err(ApiError::BadRequest("the session id must be a UUID or an opencode session id".into()));
     }
     let source = if let Some(sid) = new.from_session {
         if card.session_id != Some(sid) {

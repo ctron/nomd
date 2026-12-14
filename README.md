@@ -2,7 +2,7 @@
 
 A personal work desk for people who work with coding agents. Tasks and notes are cards on a
 canvas, connected by what depends on what. Cards reference GitHub and JIRA issues and show their
-state, and the sessions of your coding agents (Claude Code, Codex, …) sit right next to the work
+state, and the sessions of your coding agents (Claude Code, Codex, opencode, …) sit right next to the work
 they belong to: what they are doing, what's left, on which machine, and how to resume them.
 
 ![A nomd desk: cards, their dependencies and agent sessions](docs/screenshot-1.png)
@@ -28,7 +28,7 @@ chmod +x nomd-x86_64-unknown-linux-gnu
 ```
 
 `setup` creates the configuration and your user, installs nomd to `~/.local/bin`, runs the server
-as a background service, logs this computer in, and connects Claude Code and Codex. Then open
+as a background service, logs this computer in, and connects Claude Code, Codex and opencode. Then open
 http://localhost:8080. See [INSTALL.md](INSTALL.md) for network access, more machines, upgrading
 and backup.
 
