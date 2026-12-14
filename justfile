@@ -6,29 +6,29 @@ default: install
 build-frontend:
     cd crates/frontend && trunk build --release
 
-# Install nomd (with the web UI embedded) into ~/.cargo/bin
-install: build-frontend
+# Install the client into ~/.cargo/bin
+install:
     cargo install --locked --path crates/nomd
 
-# Build the single nomd binary with the frontend embedded
-build: build-frontend
-    cargo build --release -p nomd
+# Build the client
+build:
+    cargo build --release
 
 # Build everything and run the server from the checkout (config: ./nomd.toml)
-serve: build-frontend
-    cargo run --release -p nomd -- serve
+serve:
+    cargo run --release --features server -- serve
 
-# Rebuild frontend on change (output is picked up by the debug server from disk)
+# Serve and reload the frontend, proxying API requests to the debug server
 dev-frontend:
-    cd crates/frontend && trunk watch
+    cd crates/frontend && trunk serve
 
 # Run the server, restarting on change
 dev-server:
-    cargo watch -w crates -i crates/frontend -x 'run -p nomd -- serve'
+    cargo watch -w crates -i crates/frontend -x 'run --features server -- serve'
 
 test:
-    cargo test --workspace
+    cargo all-features test --locked
 
 check:
-    cargo clippy --workspace --all-targets
+    cargo clippy --workspace --all-targets --all-features
     cd crates/frontend && cargo clippy --target wasm32-unknown-unknown

@@ -2,6 +2,7 @@
 resolver = "3"
 # crates/frontend is built with trunk for wasm32 (see the wasm-release profile)
 members = ["crates/common", "crates/migration", "crates/entity", "crates/server", "crates/nomd", "crates/frontend"]
+default-members = ["crates/nomd"]
 
 [workspace.package]
 version = "0.1.0-alpha.4"
@@ -10,10 +11,10 @@ license = "Apache-2.0"
 repository = "https://github.com/ctron/nomd"
 
 [workspace.dependencies]
-nomd-common = { path = "crates/common" }
-nomd-migration = { path = "crates/migration" }
-nomd-entity = { path = "crates/entity" }
-nomd-server = { path = "crates/server" }
+nomd-common = { path = "crates/common", version = "=0.1.0-alpha.4" }
+nomd-migration = { path = "crates/migration", version = "=0.1.0-alpha.4" }
+nomd-entity = { path = "crates/entity", version = "=0.1.0-alpha.4" }
+nomd-server = { path = "crates/server", version = "=0.1.0-alpha.4" }
 
 anyhow = "1"
 thiserror = "2"

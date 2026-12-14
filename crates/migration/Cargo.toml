@@ -3,6 +3,8 @@ name = "nomd-migration"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+description = "Database migrations for nomd"
 
 [dependencies]
 sea-orm-migration = { workspace = true }

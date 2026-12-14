@@ -11,14 +11,17 @@ description = "Personal work desk with linked AI coding sessions"
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ binary-ext }"
 pkg-fmt = "bin"
 
+[features]
+server = ["dep:nomd-server", "nomd-server/frontend", "dep:inquire", "dep:toml_edit", "dep:tracing-subscriber"]
+
 [dependencies]
 rand = { workspace = true }
 nomd-common = { workspace = true, features = ["config"] }
-nomd-server = { workspace = true }
+nomd-server = { workspace = true, optional = true }
 anyhow = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
+tracing-subscriber = { workspace = true, optional = true }
 clap = { workspace = true }
 rpassword = { workspace = true }
 reqwest = { version = "0.13", features = ["json"] }
@@ -27,8 +30,8 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 time = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 toml = "1"
-toml_edit = "0.25"
-inquire = { version = "0.9", default-features = false, features = ["crossterm"] }
+toml_edit = { version = "0.25", optional = true }
+inquire = { version = "0.9", default-features = false, features = ["crossterm"], optional = true }
 directories = "6"
 rmcp = { version = "3", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
 schemars = "1"

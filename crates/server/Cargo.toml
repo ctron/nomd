@@ -3,6 +3,12 @@ name = "nomd-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+description = "HTTP API and web application server for nomd"
+include = ["/build.rs", "/src/**", "/tests/**", "/frontend.tar.gz"]
+
+[features]
+frontend = ["dep:rust-embed", "dep:flate2", "dep:tar"]
 
 [dependencies]
 nomd-common = { workspace = true, features = ["config"] }
@@ -18,7 +24,7 @@ tracing = { workspace = true }
 sea-orm = { workspace = true }
 actix-web = { workspace = true, features = ["cookies", "secure-cookies"] }
 actix-session = { workspace = true }
-rust-embed = { workspace = true }
+rust-embed = { workspace = true, optional = true }
 argon2 = { workspace = true }
 rand = { workspace = true }
 sha2 = { workspace = true }
@@ -29,6 +35,10 @@ aes-gcm = "0.10"
 tar = "0.4"
 flate2 = "1"
 actix-sse = "0.3.0"
+
+[build-dependencies]
+flate2 = { version = "1", optional = true }
+tar = { version = "0.4", optional = true }
 
 [dev-dependencies]
 form_urlencoded = "1"

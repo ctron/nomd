@@ -1,12 +1,10 @@
 //! The trunk-built frontend, embedded into the binary in release builds
 //! (read from disk in debug builds).
 
-use actix_web::{HttpRequest, HttpResponse, http::header, web};
-use rust_embed::RustEmbed;
+use actix_web::http::header;
+use actix_web::{HttpRequest, HttpResponse, web};
 
-#[derive(RustEmbed)]
-#[folder = "../frontend/dist"]
-struct Frontend;
+include!(concat!(env!("OUT_DIR"), "/frontend.rs"));
 
 pub fn routes(cfg: &mut web::ServiceConfig) {
     cfg.default_service(web::to(serve));
@@ -24,11 +22,7 @@ async fn serve(req: HttpRequest) -> HttpResponse {
         return resp;
     }
     // SPA fallback: client side routes are handled by the frontend
-    file("index.html", false).unwrap_or_else(|| {
-        HttpResponse::NotFound()
-            .content_type("text/plain")
-            .body("nomd: frontend not built (run `just build-frontend`)")
-    })
+    file("index.html", false).unwrap_or_else(|| HttpResponse::NotFound().finish())
 }
 
 fn file(path: &str, cacheable: bool) -> Option<HttpResponse> {
@@ -44,4 +38,21 @@ fn file(path: &str, cacheable: bool) -> Option<HttpResponse> {
         resp.insert_header((header::CACHE_CONTROL, "no-cache"));
     }
     Some(resp.body(content.data.into_owned()))
+}
+
+#[actix_web::test]
+async fn serves_frontend() {
+    use actix_web::{App, test};
+
+    let app = test::init_service(App::new().configure(routes)).await;
+    let index = test::TestRequest::get().uri("/").to_request();
+    assert!(test::call_service(&app, index).await.status().is_success());
+    let wasm = Frontend::iter()
+        .find(|file| file.ends_with(".wasm"))
+        .unwrap();
+    let request = test::TestRequest::get()
+        .uri(&format!("/{wasm}"))
+        .to_request();
+    let body = test::call_and_read_body(&app, request).await;
+    assert!(body.starts_with(b"\0asm"));
 }

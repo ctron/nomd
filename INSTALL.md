@@ -47,8 +47,28 @@ Alternatively, [cargo binstall](https://github.com/cargo-bins/cargo-binstall) do
 `~/.cargo/bin`:
 
 ```sh
-cargo binstall --git https://github.com/ctron/nomd nomd
+cargo binstall nomd
 ```
+
+To select a specific pre-release, use `cargo binstall nomd@VERSION` with the
+published version and its suffix, such as `0.1.0-rc.1`.
+
+The GitHub binary includes the server and web UI. For a source install, choose
+the client or enable the `server` feature:
+
+```sh
+cargo install --locked nomd
+
+# Install the tools needed to build the server's web UI.
+rustup target add wasm32-unknown-unknown
+cargo binstall trunk@0.22.2
+cargo install --locked nomd --features server
+```
+
+For a pre-release source install, also pass `--version VERSION` with its suffix.
+
+With the client, use `nomd login --server URL` to connect to an existing server
+and `nomd agent init codex` or `nomd agent init claude` to configure your agent.
 
 ## Personal install
 

@@ -103,6 +103,7 @@ pub async fn machine_login(server: &str, login: &MachineLogin) -> anyhow::Result
     Ok(resp.json().await?)
 }
 
+#[cfg(feature = "server")]
 /// Whether a client config's token works.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TokenState {
@@ -114,6 +115,7 @@ pub enum TokenState {
 }
 
 impl Client {
+    #[cfg(feature = "server")]
     /// Check the token against the server.
     pub async fn check_token(&self) -> TokenState {
         let resp = self

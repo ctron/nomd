@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The hooks templates, with `nomd hook <agent>` as command.
-const CLAUDE_HOOKS: &str = include_str!("../../../../adapters/claude-code/hooks.json");
-const CODEX_HOOKS: &str = include_str!("../../../../adapters/codex/hooks.json");
+const CLAUDE_HOOKS: &str = include_str!("../hooks/claude-code.json");
+const CODEX_HOOKS: &str = include_str!("../hooks/codex.json");
 
 #[derive(Subcommand)]
 pub enum AgentCmd {
@@ -40,8 +40,10 @@ pub enum Agent {
 }
 
 impl Agent {
+    #[cfg(feature = "server")]
     pub const ALL: [Agent; 2] = [Agent::Claude, Agent::Codex];
 
+    #[cfg(feature = "server")]
     pub fn title(self) -> &'static str {
         match self {
             Self::Claude => "Claude Code",
@@ -370,6 +372,7 @@ pub fn init(
     Ok(())
 }
 
+#[cfg(feature = "server")]
 /// The settings file of an agent's hooks.
 pub fn hooks_path(agent: Agent, scope: Scope) -> anyhow::Result<PathBuf> {
     match agent {
@@ -378,6 +381,7 @@ pub fn hooks_path(agent: Agent, scope: Scope) -> anyhow::Result<PathBuf> {
     }
 }
 
+#[cfg(any(feature = "server", test))]
 fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(None),
@@ -389,6 +393,7 @@ fn read_settings(path: &Path) -> anyhow::Result<Option<Value>> {
     }
 }
 
+#[cfg(any(feature = "server", test))]
 /// All nomd hook entries of the agent in the settings.
 fn nomd_hooks_mut(settings: &mut Value, agent: Agent) -> Vec<&mut Value> {
     let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
@@ -404,6 +409,7 @@ fn nomd_hooks_mut(settings: &mut Value, agent: Agent) -> Vec<&mut Value> {
         .collect()
 }
 
+#[cfg(any(feature = "server", test))]
 /// The programs (first word of the command) the agent's nomd hooks call in
 /// the settings at `path`; empty if nomd is not set up there.
 pub fn hook_programs(agent: Agent, path: &Path) -> anyhow::Result<Vec<String>> {
@@ -419,6 +425,7 @@ pub fn hook_programs(agent: Agent, path: &Path) -> anyhow::Result<Vec<String>> {
     Ok(programs)
 }
 
+#[cfg(any(feature = "server", test))]
 /// Make the agent's nomd hooks in the settings at `path` call `program`,
 /// keeping their arguments. Returns whether something changed.
 pub fn repoint_hooks(agent: Agent, path: &Path, program: &str) -> anyhow::Result<bool> {
@@ -442,6 +449,7 @@ pub fn repoint_hooks(agent: Agent, path: &Path, program: &str) -> anyhow::Result
     Ok(changed)
 }
 
+#[cfg(any(feature = "server", test))]
 /// Split the first word (unquoted) off a shell line written by [`shell_line`].
 fn first_word(line: &str) -> (String, &str) {
     let line = line.trim_start();
@@ -469,6 +477,7 @@ fn first_word(line: &str) -> (String, &str) {
     (word, "")
 }
 
+#[cfg(feature = "server")]
 /// The program of the user-scope `nomd` MCP server registered with the agent.
 pub fn mcp_program(agent: Agent) -> Option<String> {
     let home = directories::BaseDirs::new()?.home_dir().to_path_buf();
@@ -489,6 +498,7 @@ pub fn mcp_program(agent: Agent) -> Option<String> {
     }
 }
 
+#[cfg(feature = "server")]
 /// Register the user-scope `nomd` MCP server again, with `nomd_words`.
 pub fn reregister_mcp(agent: Agent, nomd_words: &[String]) -> anyhow::Result<()> {
     let cli = agent.name();

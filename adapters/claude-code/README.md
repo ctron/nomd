@@ -25,7 +25,7 @@ nomd: run `nomd agent init` again to add the newer ones.
    nomd agent init claude --dry-run        # show what would change
    ```
 
-   This merges the hooks from [`hooks.json`](hooks.json) into the settings
+   This merges the hooks from [the Claude Code template](../../crates/nomd/src/hooks/claude-code.json) into the settings
    (other settings and hooks are kept, running it again changes nothing) and
    registers `nomd mcp` with `claude mcp add`. You can also merge
    `hooks.json` by hand.

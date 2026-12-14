@@ -1,22 +1,34 @@
 pub mod agent;
+#[cfg(feature = "server")]
 pub mod backup;
 pub mod config;
+#[cfg(feature = "server")]
 pub mod firewall;
 pub mod hook;
 pub mod login;
+#[cfg(feature = "server")]
 pub mod repair;
 pub mod report;
 pub mod resume;
+#[cfg(feature = "server")]
 pub mod serve;
+#[cfg(feature = "server")]
+pub mod server;
+#[cfg(feature = "server")]
 pub mod service;
+#[cfg(feature = "server")]
 pub mod setup;
 pub mod sessions;
 pub mod start;
+#[cfg(feature = "server")]
 pub mod user;
 
+#[cfg(feature = "server")]
 use nomd_common::config::{self as cfg, ServerConfig};
+#[cfg(feature = "server")]
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "server")]
 /// Load the server config, falling back to defaults if the file does not exist.
 pub fn load_server_config(path: Option<PathBuf>) -> anyhow::Result<ServerConfig> {
     let explicit = path.is_some();
@@ -37,6 +49,7 @@ pub fn load_server_config(path: Option<PathBuf>) -> anyhow::Result<ServerConfig>
     Ok(config)
 }
 
+#[cfg(feature = "server")]
 /// Read a server config (defaults if missing), with relative paths resolved
 /// against the file's directory. Returns whether the file exists.
 pub fn read_server_config(path: &Path) -> anyhow::Result<(ServerConfig, bool)> {
@@ -46,6 +59,7 @@ pub fn read_server_config(path: &Path) -> anyhow::Result<(ServerConfig, bool)> {
     Ok((config, found))
 }
 
+#[cfg(feature = "server")]
 /// Create the data directory (only accessible by the user) if missing.
 pub fn ensure_data_dir(config: &ServerConfig) -> anyhow::Result<()> {
     let dir = &config.server.data_dir;
@@ -63,12 +77,14 @@ pub fn ensure_data_dir(config: &ServerConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "server")]
 /// Open (and migrate) the server's database.
 pub async fn open_db(config: &ServerConfig) -> anyhow::Result<nomd_server::sea_orm::DatabaseConnection> {
     ensure_data_dir(config)?;
     nomd_server::db::connect(&config.database_url()).await
 }
 
+#[cfg(feature = "server")]
 /// Write a file only the user can read, atomically.
 pub fn write_private(path: &Path, text: &str) -> anyhow::Result<()> {
     use std::io::Write;
@@ -85,6 +101,7 @@ pub fn write_private(path: &Path, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "server")]
 /// Where `name` is found on the `PATH` (canonicalized).
 pub fn find_on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
@@ -94,6 +111,7 @@ pub fn find_on_path(name: &str) -> Option<PathBuf> {
         .map(|p| p.canonicalize().unwrap_or(p))
 }
 
+#[cfg(feature = "server")]
 /// Does the program of a command exist (a path, or a name on the `PATH`)?
 pub fn program_exists(program: &str) -> bool {
     if program.contains('/') {
@@ -103,6 +121,7 @@ pub fn program_exists(program: &str) -> bool {
     }
 }
 
+#[cfg(feature = "server")]
 pub fn init_logging(level: &str) -> anyhow::Result<()> {
     let filter = tracing_subscriber::EnvFilter::try_new(level)
         .map_err(|e| anyhow::anyhow!("invalid log.level {level:?}: {e}"))?;
@@ -110,12 +129,14 @@ pub fn init_logging(level: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "server")]
 /// Questions on the terminal (inquire). With `yes`, every question takes
 /// its default without asking (passwords are always asked).
 pub struct Prompt {
     pub yes: bool,
 }
 
+#[cfg(feature = "server")]
 impl Prompt {
     pub fn confirm(&self, question: &str, default: bool) -> anyhow::Result<bool> {
         if self.yes {

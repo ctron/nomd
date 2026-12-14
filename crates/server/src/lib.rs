@@ -1,6 +1,7 @@
 //! The nomd server: REST API, authentication and the embedded web frontend.
 
 pub mod api;
+#[cfg(feature = "frontend")]
 pub mod assets;
 pub mod auth;
 pub mod backup;
@@ -51,8 +52,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .configure(auth::routes)
             .configure(api::routes)
             .configure(events::routes),
-    )
-        .configure(assets::routes);
+    );
+    #[cfg(feature = "frontend")]
+    cfg.configure(assets::routes);
 }
 
 /// Response header with the server's version.

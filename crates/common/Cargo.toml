@@ -3,6 +3,8 @@ name = "nomd-common"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+description = "Shared API types and configuration for nomd"
 
 [features]
 default = []

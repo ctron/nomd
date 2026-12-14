@@ -63,6 +63,7 @@ pub async fn login(
 
 /// Point the client config at `server` (the same server, at another URL),
 /// keeping the token and the other settings.
+#[cfg(feature = "server")]
 pub fn set_server_url(path: &Path, server: &str) -> anyhow::Result<()> {
     let (mut config, _) = cfg::load::<ClientConfig>(path)?;
     config.server_url = server.trim_end_matches('/').to_string();

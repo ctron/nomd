@@ -33,7 +33,7 @@ Needs Codex CLI 0.124 or later (hooks).
    nomd agent init codex --dry-run        # show what would change
    ```
 
-   This merges the hooks from [`hooks.json`](hooks.json) into Codex's
+   This merges the hooks from [the Codex template](../../crates/nomd/src/hooks/codex.json) into Codex's
    `hooks.json` (honouring `CODEX_HOME`; other hooks are kept, running it again
    changes nothing) and registers `nomd mcp` with `codex mcp add`. Codex keeps
    MCP servers in its user config, whatever the scope.

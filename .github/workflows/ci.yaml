@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   test:
+    needs: frontend
     strategy:
       fail-fast: false
       matrix:
@@ -25,9 +26,28 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Test workspace
-        # every failing test binary, not just the first
-        run: cargo +stable test --workspace --locked --no-fail-fast
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend
+          path: crates/server/dist
+
+      - name: Install cargo-binstall (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+
+      - name: Install cargo-binstall (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy Unrestricted -Scope Process -Force
+          Invoke-Expression (Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.ps1').Content
+
+      - name: Install cargo-all-features
+        run: cargo +stable binstall --no-confirm cargo-all-features
+
+      - name: Test every feature combination
+        run: cargo +stable all-features test --locked --no-fail-fast
 
   # The web UI (WebAssembly) in a browser, and the release binary embedding it.
   frontend:
@@ -64,11 +84,18 @@ jobs:
           RUSTUP_TOOLCHAIN: stable
 
       - name: Build release binary with embedded frontend
-        run: cargo +stable build --release --locked -p nomd
+        run: cargo +stable build --release --locked -p nomd --features server
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend
+          path: crates/frontend/dist
+          if-no-files-found: error
 
   # `nomd setup`, `service`, `doctor` and `repair` against the real per-user
   # service manager: systemd --user on Linux, launchd on macOS.
   install:
+    needs: frontend
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +111,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend
+          path: crates/server/dist
+
       # The runner's user has no systemd --user instance by default: lingering
       # starts one, and the variables let systemctl --user find it.
       - name: Start a systemd user instance
@@ -98,9 +130,8 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
 
-      # The web UI isn't needed here: the server answers the API without it.
       - name: Build
-        run: cargo +stable build --locked -p nomd
+        run: cargo +stable build --locked -p nomd --features server
 
       - name: Test setup, service, doctor and repair
         run: scripts/test-install.sh target/debug/nomd

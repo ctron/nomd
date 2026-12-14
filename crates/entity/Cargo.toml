@@ -3,6 +3,8 @@ name = "nomd-entity"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+description = "SeaORM database entities for nomd"
 
 [dependencies]
 sea-orm = { workspace = true }
