@@ -34,7 +34,7 @@ reqwest = { version = "0.13", features = ["json", "query"] }
 aes-gcm = "0.10"
 tar = "0.4"
 flate2 = "1"
-actix-sse = "0.3.0"
+actix-sse = "0.4.0"
 
 [build-dependencies]
 nomd-frontend = { workspace = true, optional = true }
