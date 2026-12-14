@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 
-use super::{backup, repair, serve, service, setup, user};
+use super::{backup, doctor, serve, service, setup, user};
 
 #[derive(Subcommand)]
 pub enum ServerCommand {
@@ -14,12 +14,14 @@ pub enum ServerCommand {
     /// Manage the background service running the server
     #[command(subcommand)]
     Service(service::ServiceCmd),
-    /// Check the installation (service, server, login, agents)
-    Doctor,
-    /// Check the installation and fix what can be fixed
-    Repair {
-        /// Fix without asking
-        #[arg(short, long)]
+    /// Check the installation (service, server, login, agents), and with
+    /// `--repair` fix what can be fixed
+    Doctor {
+        /// Fix what can be fixed, asking before each fix
+        #[arg(long)]
+        repair: bool,
+        /// With `--repair`: fix without asking
+        #[arg(short, long, requires = "repair")]
         yes: bool,
     },
     /// Manage users (server side, works directly on the database)
@@ -37,8 +39,7 @@ impl ServerCommand {
             Self::Setup(args) => setup::run(config, args).await,
             Self::Serve => serve::run(config).await,
             Self::Service(command) => command.run(config).await,
-            Self::Doctor => repair::run(config, false, false).await,
-            Self::Repair { yes } => repair::run(config, true, yes).await,
+            Self::Doctor { repair, yes } => doctor::run(config, repair, yes).await,
             Self::User(command) => command.run(config).await,
             Self::Backup(command) => command.run(config).await,
         }

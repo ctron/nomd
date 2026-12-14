@@ -15,7 +15,7 @@ pub fn file() -> anyhow::Result<PathBuf> {
 
 pub fn render(spec: &Spec) -> String {
     format!(
-        "# Written by `nomd service install`; `nomd repair` rewrites it.\n\
+        "# Written by `nomd service install`; `nomd doctor --repair` rewrites it.\n\
          [Unit]\n\
          Description=nomd work desk server\n\
          Documentation=https://github.com/ctron/nomd/blob/main/INSTALL.md\n\

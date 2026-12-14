@@ -92,7 +92,7 @@ jobs:
           path: crates/frontend/dist
           if-no-files-found: error
 
-  # `nomd setup`, `service`, `doctor` and `repair` against the real per-user
+  # `nomd setup`, `service`, `doctor` and `doctor --repair` against the real per-user
   # service manager: systemd --user on Linux, launchd on macOS.
   install:
     needs: frontend

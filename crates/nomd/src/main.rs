@@ -123,7 +123,7 @@ fn server_commands_follow_feature() {
 
     let cli = Cli::command();
     assert!(cli.find_subcommand("login").is_some());
-    for name in ["setup", "serve", "service", "doctor", "repair", "user", "backup"] {
+    for name in ["setup", "serve", "service", "doctor", "user", "backup"] {
         assert_eq!(cli.find_subcommand(name).is_some(), cfg!(feature = "server"), "{name}");
     }
 }

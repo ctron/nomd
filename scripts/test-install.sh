@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of `nomd setup`, `nomd service`, `nomd doctor` and
-# `nomd repair` with the real per-user service manager (systemd --user on
+# `nomd doctor --repair` with the real per-user service manager (systemd --user on
 # Linux, launchd on macOS).
 #
 # It installs into the real home directory and starts a service, so it only
@@ -170,11 +170,11 @@ nomd service restart
 expect_up $port2
 nomd service status
 
-step "Move the binary, then repair"
+step "Move the binary, then doctor --repair"
 mkdir -p "$work/apps"
 mv "$bin/nomd" "$work/apps/nomd"
 if "$work/apps/nomd" doctor; then fail "doctor passed after the binary was moved"; fi
-"$work/apps/nomd" repair --yes </dev/null
+"$work/apps/nomd" doctor --repair --yes </dev/null
 grep -q "$work/apps/nomd" "$(service_file)" || fail "the service does not run the moved binary"
 grep -q "$work/apps/nomd" "$HOME/.claude/settings.json" || fail "the claude hooks were not repointed"
 grep -q "$work/apps/nomd" "$HOME/.claude.json" || fail "the MCP server was not registered again"

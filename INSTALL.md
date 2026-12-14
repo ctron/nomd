@@ -261,7 +261,7 @@ changed.
 Re-running `setup` never creates the initial user again, never replaces the keys or the
 database, and only logs this machine in again if its token no longer works or the server URL
 changed. Answering "no" to "change settings" only fixes what is missing or broken, like
-`nomd repair`.
+`nomd doctor --repair`.
 
 All other options are changed by editing `server.toml` (`nomd config path --server` shows where
 it is), then:
@@ -274,30 +274,30 @@ nomd service restart
 ## Doctor and repair
 
 ```sh
-nomd doctor    # check the installation, change nothing
-nomd repair    # fix what can be fixed, asking before each fix (--yes: don't ask)
+nomd doctor             # check the installation, change nothing
+nomd doctor --repair    # fix what can be fixed, asking before each fix (--yes: don't ask)
 ```
 
 They check:
 
-- **The service's binary and config.** After moving the binary, run `nomd repair` with the binary
-  at its new location: it points the service at it and restarts the service.
+- **The service's binary and config.** After moving the binary, run `nomd doctor --repair` with
+  the binary at its new location: it points the service at it and restarts the service.
 - **That the service is enabled and running.** If it does not come up, the last lines of its log
   are shown.
 - **The agent hooks and MCP server.** Agents set up with an explicit path to nomd
   (`nomd agent init --nomd <path>`) are set up again with the current one. Agents calling plain
   `nomd` from the `PATH` are fine as long as nomd is on the `PATH`.
 - **This machine's login.** If the server rejects the token (e.g. the machine was removed in the
-  web UI), `repair` offers to log in again.
+  web UI), `--repair` offers to log in again.
 - **The server config** is valid and the data directory is writable (reported only).
 
 ## Upgrading
 
-Replace the binary with the new one, then let `repair` restart the service:
+Replace the binary with the new one, then let `nomd doctor --repair` restart the service:
 
 ```sh
 mv nomd-new ~/.local/bin/nomd      # or wherever the old one is
-nomd repair
+nomd doctor --repair
 ```
 
 The database is migrated automatically when the new version starts.

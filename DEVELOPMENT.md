@@ -39,7 +39,7 @@ and an installed one don't get mixed up.
 
 The CI job `install` runs `scripts/test-install.sh` on Linux (systemd --user) and macOS
 (launchd): it runs `nomd setup`, changes the settings, stops and starts the service, moves the
-binary and runs `nomd repair`, and uninstalls the service. It installs into the real home
+binary and runs `nomd doctor --repair`, and uninstalls the service. It installs into the real home
 directory, so it refuses to run outside CI. To run it locally, use a throwaway machine or a
 container with systemd, and set `NOMD_INSTALL_TEST=1`.
 

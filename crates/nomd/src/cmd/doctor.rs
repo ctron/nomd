@@ -1,4 +1,4 @@
-//! `nomd doctor` (check the installation) and `nomd repair` (also fix it).
+//! `nomd doctor` (check the installation), with `--repair` also fix it.
 
 use super::agent::{self, Agent, Scope};
 use super::service::{self, Backend, Spec};
@@ -23,7 +23,7 @@ impl Report {
         println!("  info     {msg}");
     }
 
-    /// Report a problem; returns whether to fix it (`repair`, and confirmed).
+    /// Report a problem; returns whether to fix it (`--repair`, and confirmed).
     fn problem(&mut self, msg: &str, fix: Option<&str>) -> anyhow::Result<bool> {
         self.problems += 1;
         println!("  PROBLEM  {msg}");
@@ -190,7 +190,7 @@ pub async fn run(config: Option<PathBuf>, fix: bool, yes: bool) -> anyhow::Resul
         (0, _) => println!("No problems found."),
         (_, 0) => println!("Fixed {} problem(s).", r.fixed),
         _ if fix => anyhow::bail!("{open} problem(s) left"),
-        _ => anyhow::bail!("{open} problem(s) found; `nomd repair` fixes what it can"),
+        _ => anyhow::bail!("{open} problem(s) found; `nomd doctor --repair` fixes what it can"),
     }
     Ok(())
 }

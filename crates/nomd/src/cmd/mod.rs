@@ -3,11 +3,11 @@ pub mod agent;
 pub mod backup;
 pub mod config;
 #[cfg(feature = "server")]
+pub mod doctor;
+#[cfg(feature = "server")]
 pub mod firewall;
 pub mod hook;
 pub mod login;
-#[cfg(feature = "server")]
-pub mod repair;
 pub mod report;
 pub mod resume;
 #[cfg(feature = "server")]

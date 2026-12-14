@@ -58,7 +58,7 @@ Check and fix an installation:
 
 ```sh
 nomd doctor
-nomd repair
+nomd doctor --repair
 ```
 
 ## Documentation

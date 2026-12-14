@@ -316,7 +316,7 @@ pub fn install(backend: Backend, spec: &Spec, force: bool, start: bool) -> anyho
     {
         bail!(
             "a different service is installed at {}:\n{}\nReplace it with `nomd service install --force`, \
-             or let `nomd repair` fix it",
+             or let `nomd doctor --repair` fix it",
             path.display(),
             diff(old, &text)
         );
@@ -380,7 +380,7 @@ fn location_warning(exe: &Path) -> Option<String> {
     temporary.then(|| {
         format!(
             "the service will run {}, which looks like a temporary location; consider moving it \
-             (e.g. to ~/.local/bin) and running `nomd repair` there",
+             (e.g. to ~/.local/bin) and running `nomd doctor --repair` there",
             exe.display()
         )
     })
@@ -460,7 +460,7 @@ fn status(backend: Backend) -> anyhow::Result<()> {
     println!("Service: {}", path.display());
     match backend.parse(&text) {
         Some(spec) => {
-            let mark = |p: &Path| if p.exists() { "" } else { " (missing! see `nomd repair`)" };
+            let mark = |p: &Path| if p.exists() { "" } else { " (missing! see `nomd doctor --repair`)" };
             println!("Binary: {}{}", spec.exe.display(), mark(&spec.exe));
             println!("Config: {}{}", spec.config.display(), mark(&spec.config));
             if let Ok((config, _)) = super::read_server_config(&spec.config) {

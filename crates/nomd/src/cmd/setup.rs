@@ -366,7 +366,7 @@ async fn run_server(
     println!("Server config: {}", server_path.display());
     println!("Data:          {}", config.server.data_dir.display());
     println!("Service:       nomd service status | logs | restart");
-    println!("Check things:  nomd doctor (and `nomd repair` to fix them)");
+    println!("Check things:  nomd doctor (and `nomd doctor --repair` to fix them)");
     println!("Change things: nomd setup");
     Ok(())
 }
