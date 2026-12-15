@@ -220,6 +220,10 @@ public_url = "https://nomd.example.com"
 cookie_secure = true
 ```
 
+The web UI gets live updates over a WebSocket (`/api/events`). Caddy passes it through; other
+proxies may have to be told to forward the `Upgrade` and `Connection` headers. `public_url` must be
+the address used in the browser if the proxy replaces the `Host` header.
+
 ## A public server with Ansible
 
 To run nomd on a server of its own, for example reachable from the internet, the Ansible

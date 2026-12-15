@@ -8,7 +8,7 @@ const node = (id, title, x) => ({
 test('the side panel has tabs and opens the next card on the last one', async ({ page }) => {
   await page.route(/\/api\//, (route) => route.fulfill({ json: [] }));
   await page.route('/api/me', (route) => route.fulfill({ json: { id: 1, username: 'test-user' } }));
-  await page.route('/api/events', (route) => route.fulfill({ status: 204 }));
+  await page.routeWebSocket('/api/events', () => {});
   await page.route('/api/desks/1/snapshot', (route) =>
     route.fulfill({
       json: {
@@ -68,7 +68,7 @@ test('resume switches between the original session and an agent handoff', async 
   };
   await page.route(/\/api\//, (route) => route.fulfill({ json: [] }));
   await page.route('/api/me', (route) => route.fulfill({ json: { id: 1, username: 'test-user' } }));
-  await page.route('/api/events', (route) => route.fulfill({ status: 204 }));
+  await page.routeWebSocket('/api/events', () => {});
   await page.route('/api/sessions', (route) => route.fulfill({ json: [session] }));
   await page.route('/api/desks/1/snapshot', (route) => route.fulfill({
     json: {

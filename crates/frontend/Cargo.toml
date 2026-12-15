@@ -45,4 +45,24 @@ send_wrapper = { version = "0.6", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
-web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "DomRect", "Element", "Document", "HtmlElement", "PointerEvent", "WheelEvent", "KeyboardEvent", "Navigator", "Clipboard", "Location", "DragEvent", "DataTransfer", "Storage"], optional = true }
+
+[dependencies.web-sys]
+version = "0.3"
+optional = true
+features = [
+    "Clipboard",
+    "DataTransfer",
+    "Document",
+    "DomRect",
+    "DragEvent",
+    "Element",
+    "HtmlElement",
+    "KeyboardEvent",
+    "Location",
+    "MessageEvent",
+    "Navigator",
+    "PointerEvent",
+    "Storage",
+    "WebSocket",
+    "WheelEvent",
+]

@@ -1,6 +1,6 @@
 mod common;
 
-use actix_web::{App, body::MessageBody, http::StatusCode, test};
+use actix_web::{App, http::StatusCode, test};
 use nomd_common::api::*;
 use nomd_server::configure;
 use serde_json::json;
@@ -135,36 +135,6 @@ async fn changes_are_published_with_origin() {
     let ev = rx.try_recv().unwrap();
     assert_eq!(ev.origin.as_deref(), Some("tab-1"));
     assert_eq!(ev.change, Change::Node(n));
-}
-
-#[actix_web::test]
-async fn event_stream_starts_with_hello() {
-    let (db, ta, _) = common::db_with_users().await;
-    let state = common::state(&db);
-    let app = app!(state);
-
-    let req = test::TestRequest::get().uri("/api/events").insert_header(auth(&ta)).to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(resp.headers().get("content-type").unwrap(), "text/event-stream");
-
-    let mut body = Box::pin(resp.into_body());
-    let chunk = std::future::poll_fn(|cx| body.as_mut().poll_next(cx)).await.unwrap().unwrap();
-    let text = String::from_utf8(chunk.to_vec()).unwrap();
-    let data = text.strip_prefix("data: ").unwrap().trim();
-    assert_eq!(serde_json::from_str::<ServerEvent>(data).unwrap(), ServerEvent::Hello);
-
-    // the next message is a published change
-    let mut rx_probe = state.bus.subscribe(1); // keeps the channel alive for the check below
-    state.bus.publish(1, ChangeEvent { origin: None, change: Change::DeskDeleted { id: 7 } });
-    let chunk = std::future::poll_fn(|cx| body.as_mut().poll_next(cx)).await.unwrap().unwrap();
-    let text = String::from_utf8(chunk.to_vec()).unwrap();
-    let data = text.strip_prefix("data: ").unwrap().trim();
-    assert!(matches!(
-        serde_json::from_str::<ServerEvent>(data).unwrap(),
-        ServerEvent::Change(ev) if matches!(ev.change, Change::DeskDeleted { id: 7 })
-    ));
-    assert!(rx_probe.try_recv().is_ok());
 }
 
 #[actix_web::test]

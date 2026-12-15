@@ -29,12 +29,11 @@ argon2 = { workspace = true }
 rand = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
-futures-util = "0.3"
 reqwest = { version = "0.13", features = ["json", "query"] }
 aes-gcm = "0.10"
 tar = "0.4"
 flate2 = "1"
-actix-sse = "0.4.0"
+actix-ws = "0.4"
 
 [build-dependencies]
 nomd-frontend = { workspace = true, optional = true }
@@ -43,3 +42,5 @@ nomd-frontend = { workspace = true, optional = true }
 form_urlencoded = "1"
 actix-web = { workspace = true, features = ["macros"] }
 serde_json = { workspace = true }
+futures-util = "0.3"
+tokio-tungstenite = "0.28"

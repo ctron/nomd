@@ -121,20 +121,11 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         ServerEvent::Change(c) => state.apply(*c),
     });
     let live = SendWrapper::new(live);
-    on_cleanup(move || {
-        if let Some(l) = live.take() {
-            l.close();
-        }
-    });
+    on_cleanup(move || live.close());
 
-    // the event stream gives up e.g. when the session expired
     Effect::new(move |_| {
-        if status.get() == LiveStatus::Closed {
-            spawn_local(async move {
-                if api::me().await.is_err() {
-                    auth.me.set(None);
-                }
-            });
+        if status.get() == LiveStatus::Unauthorized {
+            auth.me.set(None);
         }
     });
 

@@ -26,6 +26,8 @@ pub struct AppState {
     pub bus: events::EventBus,
     /// Keepalive interval of the event stream
     pub keepalive: std::time::Duration,
+    /// URL of the web UI, an allowed origin of the event stream
+    pub public_url: String,
     pub integrations: integrations::Integrations,
 }
 
@@ -40,6 +42,7 @@ impl AppState {
             db,
             bus: events::EventBus::new(config.events.channel_capacity),
             keepalive: config.events.keepalive,
+            public_url: config.server.public_url.clone(),
             integrations: integrations::Integrations::new(&config.integrations, secrets),
         }
     }
