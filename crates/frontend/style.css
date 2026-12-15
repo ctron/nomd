@@ -338,7 +338,9 @@ button.copy.copy-failed { background: var(--error); color: white; }
 .progress .bar { height: 100%; background: #2fae5b; }
 
 .inspector { display: flex; flex-direction: column; gap: 1rem; }
-.inspector form { height: auto; flex: 1; }
+/* the form fills the panel but may shrink below its content: the tab panel
+   scrolls instead, so the action buttons stay at the bottom */
+.inspector form { height: auto; flex: 1; min-height: 0; }
 .session-details { display: flex; flex-direction: column; gap: .5rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
 .session-details dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin: 0; font-size: .85rem; }
 .session-details dt { color: var(--muted); }
@@ -531,8 +533,10 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 .tab-dot.session-active { background: #1f4fbf; }
 .tab-dot.session-waiting { background: #e5a50a; }
 .tab-dot.session-follow_up { background: #2fae5b; }
-/* flex: 1 keeps the actions at the bottom, whichever tab is open */
-.tab-panel { display: flex; flex-direction: column; gap: .7rem; flex: 1; }
+/* flex: 1 keeps the actions at the bottom, whichever tab is open; when the
+   content is taller than the panel, the panel itself scrolls (min-height: 0),
+   so the buttons never scroll away */
+.tab-panel { display: flex; flex-direction: column; gap: .7rem; flex: 1; min-height: 0; overflow: auto; }
 #tab-card { min-height: 12rem; }
 .tab-panel .session-details { border-bottom: none; padding-bottom: 0; }
 .tab-panel .start-box { border-top: none; padding-top: 0; }
