@@ -3022,7 +3022,7 @@ dependencies = [
 
 [[package]]
 name = "nomd"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -3048,7 +3048,7 @@ dependencies = [
 
 [[package]]
 name = "nomd-common"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "directories",
  "hex",
@@ -3062,14 +3062,14 @@ dependencies = [
 
 [[package]]
 name = "nomd-entity"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "sea-orm",
 ]
 
 [[package]]
 name = "nomd-frontend"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "console_error_panic_hook",
  "gloo-net 0.8.0",
@@ -3089,14 +3089,14 @@ dependencies = [
 
 [[package]]
 name = "nomd-migration"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "sea-orm-migration",
 ]
 
 [[package]]
 name = "nomd-server"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "actix-session",
  "actix-web",
