@@ -3067,7 +3067,6 @@ name = "nomd-entity"
 version = "0.1.0-beta.2"
 dependencies = [
  "sea-orm",
- "serde",
 ]
 
 [[package]]

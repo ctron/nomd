@@ -8,4 +8,3 @@ description = "SeaORM database entities for nomd"
 
 [dependencies]
 sea-orm = { workspace = true }
-serde = { workspace = true }
