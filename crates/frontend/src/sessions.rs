@@ -16,15 +16,16 @@ pub fn SessionList() -> impl IntoView {
     let show_archived = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
 
-    let set_state = move |id: i64, st: SessionState| {
+    let update = move |id: i64, upd: UpdateSession| {
         spawn_local(async move {
-            let upd = UpdateSession { state: Some(st), ..Default::default() };
             match api::update_session(id, upd).await {
                 Ok(_) => sessions.refetch(),
                 Err(e) => error.set(Some(e.to_string())),
             }
         });
     };
+    let set_state = move |id, st| update(id, UpdateSession { state: Some(st), ..Default::default() });
+    let set_seen = move |id, seen| update(id, UpdateSession { seen: Some(seen), ..Default::default() });
     let delete = move |id: i64| {
         if !window().confirm_with_message("Delete this session record?").unwrap_or(false) {
             return;
@@ -70,6 +71,7 @@ pub fn SessionList() -> impl IntoView {
                                     let hint2 = hint.clone();
                                     let id = s.id;
                                     let archived = s.state == SessionState::Archived;
+                                    let seen = s.seen_at.is_some();
                                     let at = s.last_activity_at;
                                     view! {
                                         <tr>
@@ -94,6 +96,16 @@ pub fn SessionList() -> impl IntoView {
                                                 <CopyButton text=hint2 />
                                             </td>
                                             <td><div class="stacked">
+                                                // archived sessions are never in the inbox
+                                                {(!archived).then(|| view! {
+                                                    <button
+                                                        class="link small"
+                                                        title=if seen { "Mark as unseen: put it back into the desks' list of new sessions" } else { "Mark as seen: remove it from the desks' list of new sessions" }
+                                                        on:click=move |_| set_seen(id, !seen)
+                                                    >
+                                                        {if seen { "Unseen" } else { "Seen" }}
+                                                    </button>
+                                                })}
                                                 {if archived {
                                                     view! { <button class="link small" on:click=move |_| set_state(id, SessionState::Ended)>"Unarchive"</button> }.into_any()
                                                 } else {
