@@ -41,7 +41,7 @@ test('the side panel has tabs and opens the next card on the last one', async ({
   await page.keyboard.press('ArrowLeft');
   await expect(tab('Links')).toHaveAttribute('aria-selected', 'true');
   await expect(tab('Links')).toBeFocused();
-  await expect(page.getByText('References')).toBeVisible();
+  await expect(page.locator('.field-label', { hasText: 'Links' })).toBeVisible();
   await expect(page.getByText('Move to desk')).toBeHidden();
 
   // dismiss the panel, then open another card: it opens on the same tab
