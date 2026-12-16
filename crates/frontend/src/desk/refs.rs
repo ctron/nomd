@@ -158,9 +158,9 @@ pub fn RefEditor(state: DeskState, node_id: i64) -> impl IntoView {
     view! {
         <div class="ref-editor">
             <div class="field-head">
-                <span class="field-label">"References"</span>
+                <span class="field-label">"Links"</span>
                 <Show when=any_remote>
-                    <button type="button" class="link small" title="Fetch their state from GitHub/JIRA now"
+                    <button type="button" class="link small" title="Refresh link status"
                         disabled=move || refreshing.get() on:click=refresh>
                         {move || if refreshing.get() { "refreshing…" } else { "↻ refresh" }}
                     </button>
@@ -185,7 +185,7 @@ pub fn RefEditor(state: DeskState, node_id: i64) -> impl IntoView {
                                     <button
                                         type="button"
                                         class="link small"
-                                        title="Remove reference"
+                                        title="Remove link"
                                         on:click=move |_| remove(id)
                                     >
                                         "×"
@@ -199,7 +199,9 @@ pub fn RefEditor(state: DeskState, node_id: i64) -> impl IntoView {
             <div class="row">
                 <input
                     type="text"
-                    placeholder="Paste a GitHub / JIRA link or owner/repo#123"
+                    placeholder="Paste a link"
+                    aria-label="Link URL or card ID"
+                    aria-describedby=format!("link-help-{node_id}")
                     prop:value=input
                     on:input=move |ev| input.set(event_target_value(&ev))
                     on:keydown=move |ev| {
@@ -218,6 +220,9 @@ pub fn RefEditor(state: DeskState, node_id: i64) -> impl IntoView {
                     "Add"
                 </button>
             </div>
+            <small id=format!("link-help-{node_id}")>
+                "Use any HTTP or HTTPS URL, or link to a card with #123. Supported URLs, such as GitHub pull requests and issues or Jira tickets, can show extra details like status and CI results."
+            </small>
         </div>
     }
 }
