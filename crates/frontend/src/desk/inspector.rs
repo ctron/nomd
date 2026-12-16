@@ -205,15 +205,6 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                     }
                         .into_any()
                 }}
-                <Show when=move || { status.track(); super::refs::done_hint(state, id) }>
-                    <div class="done-hint">
-                        <span>"Everything this card references is closed."</span>
-                        <button type="button" class="small" on:click=move |_| {
-                            status.set(NodeStatus::Done);
-                            apply(UpdateNode { status: Some(NodeStatus::Done), ..Default::default() });
-                        }>"Mark done"</button>
-                    </div>
-                </Show>
                 <Tabs state node tab />
                 <div class="tab-panel" id="tab-card" role="tabpanel" aria-labelledby="tab-card-btn" class:hidden=move || tab.get() != Tab::Card>
                     <div class="row">

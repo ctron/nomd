@@ -236,7 +236,6 @@ async fn fetching_referenced_issues() {
         (RefKind::GithubIssue, "o/r#99", None, None, None, None, Some("not found (or no access)")),
     ]);
     assert_eq!(refs[0].url, "https://github.com/o/r/pull/2");
-    assert!(all_refs_closed(&refs[..1]) && !all_refs_closed(&refs));
     {
         let m = m.lock().unwrap();
         assert!(m.requests.iter().filter(|(p, _)| p.starts_with("/gh/repos")).all(|(_, a)| a.as_deref() == Some(GOOD)));

@@ -442,19 +442,6 @@ string_enum!(
     CiStatus { Success = "success", Pending = "pending", Failure = "failure", Ready = "ready", NeedsUpdate = "needs_update" } default Pending
 );
 
-/// Should the card be offered to be set done: it isn't, and everything it
-/// references on GitHub/JIRA (at least one) is closed.
-pub fn all_refs_closed<'a>(refs: impl IntoIterator<Item = &'a Ref>) -> bool {
-    let mut any = false;
-    for r in refs.into_iter().filter(|r| r.kind.is_remote()) {
-        if r.status != Some(RefStatus::Closed) {
-            return false;
-        }
-        any = true;
-    }
-    any
-}
-
 // ---------------------------------------------------------------- integrations
 
 string_enum!(IntegrationKind { Github = "github", Jira = "jira" } default Github);
