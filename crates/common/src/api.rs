@@ -174,6 +174,8 @@ pub struct Node {
     /// Put away by the user (independent of the status)
     #[serde(default)]
     pub hidden: bool,
+    #[serde(default, with = "time::serde::rfc3339::option", skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<OffsetDateTime>,
     pub version: i64,
 }
 

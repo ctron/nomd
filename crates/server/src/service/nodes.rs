@@ -34,6 +34,7 @@ pub fn to_api(n: node::Model) -> Result<Node, ApiError> {
         session_id: n.session_id,
         target_desk_id: n.target_desk_id,
         hidden: n.hidden,
+        updated_at: Some(n.updated_at),
         version: n.version,
     })
 }

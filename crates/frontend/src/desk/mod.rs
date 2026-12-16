@@ -9,6 +9,7 @@ mod session;
 
 pub use session::{resume_hint, state_class};
 mod state;
+pub(crate) mod work;
 
 use crate::{
     api,
@@ -58,6 +59,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let status = RwSignal::new(LiveStatus::Connecting);
     let show_inbox = RwSignal::new(false);
     let show_import = RwSignal::new(false);
+    let show_work = RwSignal::new(false);
     // the session inbox closes on a click outside it (or its toggle), and on Escape
     let outside = window_event_listener(leptos::ev::pointerdown, move |ev| {
         use wasm_bindgen::JsCast;
@@ -75,6 +77,9 @@ fn DeskView(desk_id: i64) -> impl IntoView {
     let escape = window_event_listener(leptos::ev::keydown, move |ev| {
         if ev.key() == "Escape" && show_inbox.get_untracked() {
             show_inbox.set(false);
+        }
+        if ev.key() == "Escape" {
+            show_work.set(false);
         }
         if ev.key() == "Escape" && show_import.get_untracked() {
             show_import.set(false);
@@ -198,6 +203,7 @@ fn DeskView(desk_id: i64) -> impl IntoView {
 
     // view filters: done cards and cards put away
     let count = move |f: fn(&nomd_common::api::Node) -> bool| state.nodes.with(|m| m.values().filter(|n| n.with(f)).count());
+    let work_count = move || count(work::includes);
     let done_count = move || count(|n| n.status == NodeStatus::Done && n.kind != NodeKind::Portal);
     let hidden_count = move || count(|n| n.hidden);
     let show_done = move || state.desk.with(|d| d.as_ref().is_some_and(|d| !d.hide_done));
@@ -314,17 +320,20 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                     >
                         {move || if pinned() { "★" } else { "☆" }}
                     </button>
-                    <button on:click=add_node>"+ Node"</button>
-                    <select class="add-portal" title="A card that leads to another desk; drop cards on it to move them there" on:change=add_portal>
-                        <option value="" selected>"+ Desk link"</option>
-                        {move || other_desks().into_iter().map(|(id, name)| view! { <option value=id.to_string()>{name}</option> }).collect_view()}
-                        <option value="new">"New desk…"</option>
-                    </select>
+                    <span class="seg" role="group" aria-label="Add to desk">
+                        <button on:click=add_node>"+ Node"</button>
+                        <select class="add-portal" title="A card that leads to another desk; drop cards on it to move them there" on:change=add_portal>
+                            <option value="" selected>"+ Desk link"</option>
+                            {move || other_desks().into_iter().map(|(id, name)| view! { <option value=id.to_string()>{name}</option> }).collect_view()}
+                            <option value="new">"New desk…"</option>
+                        </select>
+                    </span>
                     <button
                         class="link"
                         class:active=move || show_import.get()
                         title="Make cards from GitHub or JIRA issues"
                         on:click=move |_| {
+                            show_work.set(false);
                             show_inbox.set(false);
                             show_import.update(|v| *v = !*v);
                         }
@@ -345,20 +354,32 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                             "relates to"
                         </button>
                     </span>
-                    <button
-                        class="link"
-                        data-inbox-toggle
-                        class:active=move || show_inbox.get()
-                        title="Sessions not on this desk"
-                        on:click=move |_| {
-                            show_import.set(false);
-                            show_inbox.update(|v| *v = !*v);
-                        }
-                    >
-                        {move || format!("Sessions ({})", session::inbox(state).len())}
-                    </button>
+                    <span class="seg" role="group" aria-label="Desk panels">
+                        <button
+                            data-inbox-toggle
+                            class:active=move || show_inbox.get()
+                            title="Sessions not on this desk"
+                            on:click=move |_| {
+                                show_work.set(false);
+                                show_import.set(false);
+                                show_inbox.update(|v| *v = !*v);
+                            }
+                        >
+                            {move || format!("Sessions ({})", session::inbox(state).len())}
+                        </button>
+                        <button
+                            class:active=move || show_work.get()
+                            aria-expanded=move || show_work.get().to_string()
+                            on:click=move |_| {
+                                show_inbox.set(false);
+                                show_import.set(false);
+                                show_work.update(|v| *v = !*v);
+                            }
+                        >
+                            {move || format!("Work ({})", work_count())}
+                        </button>
+                    </span>
                     <span class="seg filter" title="Which cards to show on this desk">
-                        <span class="seg-label">"Show"</span>
                         <button
                             class:active=show_done
                             title="Cards that are done"
@@ -383,6 +404,9 @@ fn DeskView(desk_id: i64) -> impl IntoView {
                     ></span>
                 </div>
                 <Inspector state />
+                <Show when=move || show_work.get()>
+                    <work::WorkPanel state />
+                </Show>
                 <Show when=move || state.selection.get() == Selection::Sessions>
                     <session::SessionBrowser state viewport />
                 </Show>

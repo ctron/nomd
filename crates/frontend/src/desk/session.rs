@@ -11,7 +11,7 @@ use crate::{
 };
 use leptos::{prelude::*, task::spawn_local};
 use nomd_common::{
-    api::{DEFAULT_NODE_H, LastState, NewNode, Node, NodeKind, NodeStatus, Session, SessionState, TodoStatus, UpdateSession},
+    api::{DEFAULT_NODE_H, LastState, NewNode, Node, NodeKind, Session, SessionState, TodoStatus, UpdateSession},
     text::clip,
 };
 
@@ -443,6 +443,7 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
     let session = Memo::new(move |_| node.with(|n| state.session_of(n)));
     move || match session.get() {
         None => view! {
+            <div class="node-head"><super::work::WorkBadge state node /></div>
             <div class="node-title">{move || node.with(|n| n.title.clone())}</div>
             <div class="muted small">"session unknown"</div>
             <NodeNotes node />
@@ -474,14 +475,9 @@ pub fn SessionCardBody(state: DeskState, node: RwSignal<Node>) -> impl IntoView 
             let at = s.last_activity_at;
             view! {
                 <div class="node-head" class:compact=compact_preview>
+                    <super::work::WorkBadge state node />
                     <span class="pill agent">{s.agent.clone()}</span>
                     <span class=state_class(s.state) title="Agent state">{s.state.label()}</span>
-                    {move || {
-                        let st = node.with(|n| n.status);
-                        (st != NodeStatus::Todo).then(|| view! {
-                            <span class=format!("pill status-{st}") title="Work status">{st.as_str()}</span>
-                        })
-                    }}
                     {move || {
                         let k = node.with(|n| n.kind);
                         matches!(k, NodeKind::Bug | NodeKind::Feature)

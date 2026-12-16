@@ -607,7 +607,13 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
                 } else {
                     view! {
                         <div class="node-head">
-                            <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span>
+                            {move || {
+                                if node.with(|n| n.kind == NodeKind::Note) {
+                                    view! { <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span> }.into_any()
+                                } else {
+                                    view! { <super::work::WorkBadge state node /> }.into_any()
+                                }
+                            }}
                             {move || {
                                 let k = node.with(|n| n.kind);
                                 matches!(k, NodeKind::Bug | NodeKind::Feature)

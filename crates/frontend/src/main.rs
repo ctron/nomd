@@ -62,6 +62,7 @@ fn App() -> impl IntoView {
                 <Route path=path!("/") view=pages::Home />
                 <Route path=path!("/desk/:id") view=pages::Desk />
                 <Route path=path!("/node/:id") view=pages::NodeLink />
+                <Route path=path!("/work") view=pages::Work />
                 <Route path=path!("/sessions") view=pages::Sessions />
                 <Route path=path!("/settings") view=pages::SettingsPage />
             </Routes>

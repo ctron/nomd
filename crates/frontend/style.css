@@ -95,7 +95,8 @@ header.top .github-link:hover { color: var(--fg); }
   text-decoration: none;
 }
 .account-menu :is(a, button):hover,
-.account-menu a[aria-current] { background: var(--bg); }
+.account-menu a[aria-current],
+.account-menu button[aria-pressed="true"] { background: var(--bg); }
 .account-version {
   margin-top: .25rem;
   padding: .35rem .65rem .15rem;
@@ -190,6 +191,8 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .pill { font-size: .7rem; padding: .05rem .45rem; border-radius: 99px; background: var(--bg); color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .pill.status-doing { background: #dbe7ff; color: #1f4fbf; }
 .pill.status-blocked { background: #ffe1dc; color: #b3361f; }
+.pill.status-input { background: #fff8c5; color: #633c01; }
+.pill.status-ready { background: #dcf3e2; color: #1f7a3d; }
 .pill.status-done { background: #dcf3e2; color: #1f7a3d; }
 /* the kind (bug, feature): outlined, unlike the status */
 .pill.kind { background: none; border: 1px solid currentColor; padding: 0 .4rem; }
@@ -207,6 +210,7 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .toolbar.loading { visibility: hidden; }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg button { border-radius: 0; background: none; color: var(--muted); }
+.seg > button + button { border-inline-start-color: var(--border); }
 .seg button.active { background: var(--accent); color: white; }
 .live { width: .6rem; height: .6rem; border-radius: 50%; background: var(--muted); }
 .live.live { background: #2fae5b; }
@@ -410,6 +414,24 @@ ul.todos li.todo-completed::before { content: "● "; color: #2fae5b; }
   box-shadow: 0 2px 10px rgb(0 0 0 / .1);
 }
 .inbox h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.all-work [popovertarget="work-sort-menu"].account-trigger { background: var(--card); }
+.work-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1.25rem; }
+.work-columns > section {
+  min-width: 0; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card); overflow: hidden;
+}
+.all-work ul { list-style: none; margin: 0; padding: 0; }
+.all-work li { display: flex; flex-direction: column; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.work-panel h4 {
+  display: flex; justify-content: space-between; gap: .5rem;
+  margin: .8rem 0 .2rem; padding: .35rem .5rem; border-radius: 4px;
+  background: var(--bg); color: var(--fg); font-size: .95rem; font-weight: 700;
+}
+.work-panel h4 span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.work-panel ul { gap: 0; }
+.work-panel li { gap: .1rem; padding: .35rem .5rem; }
+.work-panel .inbox-title { color: var(--fg); font-size: .85rem; font-weight: 500; text-decoration: none; }
+.work-panel .inbox-title:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
 .inbox ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
 .inbox li { display: flex; flex-direction: column; gap: .25rem; border-bottom: 1px solid var(--border); padding-bottom: .6rem; }
 .inbox li button { align-self: flex-start; }
@@ -462,6 +484,7 @@ ul.session-list li .row { align-items: center; }
   font: inherit; font-size: .85rem; padding: .25rem .4rem; border-radius: 6px;
   border: 1px solid var(--border); background: var(--card); color: var(--fg); cursor: pointer;
 }
+.toolbar .seg select.add-portal { border-width: 0 0 0 1px; border-radius: 0; }
 /* a link that looks like a button, same size as one */
 a.button {
   display: inline-block; font: inherit; padding: .5rem .9rem; border-radius: 6px;
@@ -476,7 +499,6 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 /* a hidden card, shown because the "hidden" filter is on */
 .node.put-away { opacity: .55; border-style: dashed; }
 .seg.filter { align-items: stretch; }
-.seg-label { display: flex; align-items: center; padding: 0 .5rem; font-size: .85rem; color: var(--muted); border-right: 1px solid var(--border); }
 /* on and off differ only in color, so nothing moves */
 .seg button .count { font-variant-numeric: tabular-nums; display: inline-block; min-width: 1.5ch; text-align: right; }
 /* a desk link: drop cards on it to move them to that desk */
@@ -546,3 +568,7 @@ label.setting select { font: inherit; padding: .4rem; border-radius: 6px; border
 #tab-card textarea:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tab-panel .session-details { border-bottom: none; padding-bottom: 0; }
 .tab-panel .start-box { border-top: none; padding-top: 0; }
+
+.all-work h4 { margin: 0; padding: .65rem .75rem; border-radius: 0; border-bottom: 1px solid var(--border); }
+.all-work li { padding: .5rem .75rem; }
+.all-work li:last-child { border-bottom: 0; }

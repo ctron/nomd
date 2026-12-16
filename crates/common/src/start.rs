@@ -85,6 +85,7 @@ mod tests {
             session_id: None,
             target_desk_id: None,
             hidden: false,
+            updated_at: None,
             version: 1,
         }
     }

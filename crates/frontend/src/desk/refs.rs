@@ -6,7 +6,7 @@ use leptos::{prelude::*, task::spawn_local};
 use nomd_common::api::{CiStatus, NodeStatus, Ref, RefKind, RefStatus, all_refs_closed};
 
 /// Text for a PR's CI status.
-fn ci_label(ci: CiStatus) -> &'static str {
+pub(super) fn ci_label(ci: CiStatus) -> &'static str {
     match ci {
         CiStatus::Success => "CI passed",
         CiStatus::Pending => "CI running",
