@@ -412,7 +412,7 @@ pub struct Ref {
     pub status: Option<RefStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
-    /// Overall CI result of an open GitHub PR's head commit (none: no checks)
+    /// CI and merge readiness of an open GitHub PR
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci: Option<CiStatus>,
     /// Why the last fetch failed (no connection for the host, not visible, ...)
@@ -436,9 +436,8 @@ string_enum!(
 );
 
 string_enum!(
-    /// The checks of a PR's head commit, combined: `Failure` if any failed,
-    /// else `Pending` if any is still running, else `Success`.
-    CiStatus { Success = "success", Pending = "pending", Failure = "failure" } default Pending
+    /// Combined check result and merge readiness for a pull request.
+    CiStatus { Success = "success", Pending = "pending", Failure = "failure", Ready = "ready", NeedsUpdate = "needs_update" } default Pending
 );
 
 /// Should the card be offered to be set done: it isn't, and everything it

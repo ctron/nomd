@@ -263,12 +263,12 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .ref-state-open { background: #dafbe1; color: #1a7f37; }
 .ref-state-active { background: #ddf4ff; color: #0969da; }
 .ref-state-closed { background: #eee6fb; color: #8250df; }
-.ref-ci { font-size: .7rem; font-weight: 700; line-height: 1; }
-.ref-ci-success { color: #1a7f37; }
-.ref-ci-pending { color: #bf8700; animation: ref-ci-pulse 1.6s ease-in-out infinite; }
-.ref-ci-failure { color: #cf222e; }
-@keyframes ref-ci-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .ref-ci-pending { animation: none; } }
+.ref-key { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ref-chip.ref-pr-ready { background: #dafbe1; border-color: #1a7f37; color: #116329; }
+.ref-chip.ref-pr-pending { background: #fff8c5; border-color: #bf8700; color: #633c01; }
+.ref-chip.ref-pr-failure { background: #ffebe9; border-color: #cf222e; color: #a40e26; }
+.ref-chip.ref-pr-needs_update { background: #ddf4ff; border-color: #0969da; color: #0550ae; }
+.ref-chip[class*="ref-pr-"] .ref-kind { color: inherit; }
 .ref-chip.ref-failed { border-style: dashed; border-color: #d1242f; }
 .ref-chip.ref-all-closed { background: #eee6fb; color: #8250df; border-color: #c8b4f0; font-weight: 600; }
 .ref-line { display: flex; align-items: center; gap: .35rem; min-width: 0; }

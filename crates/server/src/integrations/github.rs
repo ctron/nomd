@@ -36,7 +36,16 @@ async fn ci(c: &Conn<'_>, owner: &str, repo: &str, number: u64) -> Result<Option
     let Some(sha) = str_at(&pr, &["head", "sha"]) else { return Ok(None) };
     let runs = c.get(&format!("/repos/{owner}/{repo}/commits/{sha}/check-runs"), &[("per_page", "100")]).await?;
     let statuses = c.get(&format!("/repos/{owner}/{repo}/commits/{sha}/status"), &[]).await?;
-    Ok(combine_ci(&runs, &statuses))
+    Ok(pr_status(&pr, combine_ci(&runs, &statuses)))
+}
+
+fn pr_status(pr: &Value, ci: Option<CiStatus>) -> Option<CiStatus> {
+    match (ci, str_at(pr, &["mergeable_state"]), pr.get("mergeable").and_then(Value::as_bool)) {
+        (Some(CiStatus::Failure | CiStatus::Pending), _, _) => ci,
+        (_, Some("behind" | "dirty"), _) | (_, _, Some(false)) => Some(CiStatus::NeedsUpdate),
+        (Some(CiStatus::Success), Some("clean"), Some(true)) => Some(CiStatus::Ready),
+        _ => ci,
+    }
 }
 
 /// Failure wins over pending, pending over success; nothing reported: none.
@@ -58,9 +67,9 @@ pub fn combine_ci(runs: &Value, statuses: &Value) -> Option<CiStatus> {
         _ => CiStatus::Pending,
     });
     from_runs.chain(from_statuses).max_by_key(|s| match s {
-        CiStatus::Success => 0,
-        CiStatus::Pending => 1,
         CiStatus::Failure => 2,
+        CiStatus::Pending => 1,
+        _ => 0,
     })
 }
 
@@ -133,6 +142,24 @@ mod tests {
         });
         v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         v
+    }
+
+    #[test]
+    fn pr_badge_status() {
+        let clean = json!({"mergeable": true, "mergeable_state": "clean"});
+        let blocked = json!({"mergeable": true, "mergeable_state": "blocked"});
+        let behind = json!({"mergeable": true, "mergeable_state": "behind"});
+        let conflict = json!({"mergeable": false});
+        let unknown = json!({"mergeable": null});
+        use CiStatus::*;
+        assert_eq!(pr_status(&clean, Some(Success)), Some(Ready));
+        assert_eq!(pr_status(&blocked, Some(Success)), Some(Success));
+        assert_eq!(pr_status(&unknown, Some(Success)), Some(Success));
+        assert_eq!(pr_status(&behind, Some(Success)), Some(NeedsUpdate));
+        assert_eq!(pr_status(&conflict, None), Some(NeedsUpdate));
+        assert_eq!(pr_status(&behind, Some(Failure)), Some(Failure));
+        assert_eq!(pr_status(&behind, Some(Pending)), Some(Pending));
+        assert_eq!(pr_status(&clean, None), None);
     }
 
     #[test]

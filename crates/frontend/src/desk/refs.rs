@@ -3,14 +3,16 @@
 use super::state::DeskState;
 use crate::api;
 use leptos::{prelude::*, task::spawn_local};
-use nomd_common::api::{CiStatus, NodeStatus, Ref, RefKind, all_refs_closed};
+use nomd_common::api::{CiStatus, NodeStatus, Ref, RefKind, RefStatus, all_refs_closed};
 
-/// Symbol and words for a PR's CI status.
-fn ci_label(ci: CiStatus) -> (&'static str, &'static str) {
+/// Text for a PR's CI status.
+fn ci_label(ci: CiStatus) -> &'static str {
     match ci {
-        CiStatus::Success => ("✓", "CI passed"),
-        CiStatus::Pending => ("●", "CI running"),
-        CiStatus::Failure => ("✗", "CI failed"),
+        CiStatus::Success => "CI passed",
+        CiStatus::Pending => "CI running",
+        CiStatus::Ready => "CI passed · Ready to merge",
+        CiStatus::NeedsUpdate => "Branch needs updating",
+        CiStatus::Failure => "CI failed",
     }
 }
 
@@ -40,6 +42,7 @@ pub fn RefChip(r: Ref) -> impl IntoView {
         .into_any();
     }
     let tooltip = tooltip(&r);
+    let class = r.ci.map_or_else(|| class.clone(), |ci| format!("{class} ref-pr-{}", ci.as_str()));
     let class = match &r.fetch_error {
         Some(_) => format!("{class} ref-failed"),
         None => class,
@@ -48,17 +51,12 @@ pub fn RefChip(r: Ref) -> impl IntoView {
         let status = r.status.unwrap_or_default();
         view! { <span class=format!("ref-state ref-state-{}", status.as_str())>{s}</span> }
     });
-    let ci = r.ci.map(|ci| {
-        let (symbol, words) = ci_label(ci);
-        view! { <span class=format!("ref-ci ref-ci-{}", ci.as_str()) aria-label=words>{symbol}</span> }
-    });
     view! {
         // the URL was validated to be http(s) by the server
-        <a class=class href=r.url target="_blank" rel="noopener noreferrer" title=tooltip>
+        <a class=class href=r.url target="_blank" rel="noopener noreferrer" title=tooltip.clone() aria-label=tooltip>
             <span class="ref-kind">{label(r.kind)}</span>
-            {r.key}
+            <span class="ref-key">{r.key}</span>
             {state}
-            {ci}
         </a>
     }
     .into_any()
@@ -77,7 +75,10 @@ fn tooltip(r: &Ref) -> String {
         });
     }
     if let Some(ci) = r.ci {
-        lines.push(ci_label(ci).1.into());
+        lines.push(ci_label(ci).into());
+    }
+    if r.kind == RefKind::GithubPr && r.ci.is_none() && r.status != Some(RefStatus::Closed) {
+        lines.push("No CI status reported".into());
     }
     if let Some(e) = &r.fetch_error {
         lines.push(format!("⚠ {e}"));
