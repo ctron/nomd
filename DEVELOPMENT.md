@@ -46,21 +46,25 @@ container with systemd, and set `NOMD_INSTALL_TEST=1`.
 ## Releasing
 
 Releases are built by `.github/workflows/release.yaml` when a version tag is pushed.
-Run `just test` from the intended release checkout and use `cargo-release`
-to bump the workspace version, update the internal dependency pins, and
-create the version commit and tag. Use a pre-release suffix for a release
-candidate.
+Use `cargo release version` to bump the workspace version and update the
+internal dependency pins, refresh the lock file with `cargo update`, run
+`just check test` on the result, then commit, tag and push. Use a pre-release
+suffix for a release candidate.
 
 ```sh
 cargo binstall cargo-release@1.1.7
-cargo release 0.1.0 --workspace --no-publish --no-push
-cargo release 0.1.0 --workspace --no-publish --no-push --execute
+cargo release version 0.1.0 --workspace
+cargo release version 0.1.0 --workspace --execute
+cargo update
+just check test
+git commit -m "Release 0.1.0" Cargo.toml Cargo.lock
+cargo release tag --workspace --execute
 git push --atomic origin main refs/tags/v0.1.0
 ```
 
-The first `cargo release` command previews the changes. If the workspace
-version is already set and committed, use `cargo release tag --workspace --execute`
-to create the tag for that version.
+The first `cargo release version` command previews the changes. It only edits
+the manifests and the lock file: nothing is committed, tagged, pushed or
+published until the later steps. Pushing the tag starts the release workflow.
 
 The workflow builds the web UI once, then a plain `nomd` binary (no archive) for each target:
 
