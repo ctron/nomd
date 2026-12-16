@@ -17,6 +17,16 @@ included:
 - **No token**: only public issues. GitHub then allows 60 requests an hour; nomd waits when the
   limit is reached.
 
+For a **JIRA Cloud API token with scopes**, use your Jira site URL as **Address**
+(for example, `https://acme.atlassian.net`) and enter
+`https://api.atlassian.com/ex/jira/<cloudId>` as **API address**. Find the site’s
+Cloud ID at `https://acme.atlassian.net/_edge/tenant_info` or in Atlassian
+Administration. Use your account email and scoped token in the usual fields.
+Issue links still point to the Jira site. Leave the API address blank for a
+standard unscoped Cloud token.
+[Atlassian token setup](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account)
+· [Find your Cloud ID](https://support.atlassian.com/jira/kb/retrieve-my-atlassian-sites-cloud-id/)
+
 Tokens are stored encrypted (the key is `data_dir/secrets.key`) and never shown again.
 
 ## Refreshing

@@ -140,7 +140,7 @@ pub fn Connections() -> impl IntoView {
                     placeholder=move || if flavor.get() == Flavor::JiraCloud { "https://acme.atlassian.net" } else { "https://issues.example.com" } />
             </label>
             <Show when=move || flavor.get() != Flavor::Github>
-                <label title="Where the JIRA REST API is, if not under the address (e.g. behind a gateway)">"API address"
+                <label title="For scoped JIRA Cloud tokens, use https://api.atlassian.com/ex/jira/<cloudId>">"API address"
                     <input type="url" bind:value=api_address placeholder="optional: the address" />
                 </label>
             </Show>
@@ -278,7 +278,7 @@ fn ConnectionRow(
                             Ok(())
                         });
                     }>
-                        <input type="url" bind:value=api_address placeholder="empty: the address" title="Where the JIRA REST API is" />
+                        <input type="url" bind:value=api_address placeholder="empty: the address" title="For scoped JIRA Cloud tokens, use https://api.atlassian.com/ex/jira/<cloudId>" />
                         <button type="submit" disabled=move || busy.get()>"Save"</button>
                     </form>
                 </td>

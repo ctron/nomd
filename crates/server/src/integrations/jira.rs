@@ -21,7 +21,7 @@ pub async fn search(c: &Conn<'_>, jql: &str) -> Result<Vec<Item>, FetchError> {
     // Cloud behind a custom domain isn't recognised by its host, but answers 410 Gone.
     const OLD: &str = "/rest/api/2/search";
     const NEW: &str = "/rest/api/2/search/jql";
-    let v = if is_cloud(&c.model.host) {
+    let v = if uses_cloud_search(&c.model.host, &c.model.api_url) {
         c.post(NEW, &body).await?
     } else {
         match c.post(OLD, &body).await {
@@ -52,6 +52,10 @@ pub async fn check(c: &Conn<'_>) -> Result<String, FetchError> {
 
 pub fn is_cloud(host: &str) -> bool {
     host.ends_with(".atlassian.net") || host.ends_with(".jira.com")
+}
+
+fn uses_cloud_search(host: &str, api_url: &str) -> bool {
+    is_cloud(host) || api_url.starts_with("https://api.atlassian.com/ex/jira/")
 }
 
 pub fn item(base_url: &str, v: &Value) -> Option<Item> {
@@ -93,6 +97,14 @@ mod tests {
             "assignee": {"displayName": "Jane Doe"}
         }});
         item("https://example.com/jira", &v).unwrap()
+    }
+
+    #[test]
+    fn cloud_search_routing() {
+        assert!(uses_cloud_search("acme.atlassian.net", "https://acme.atlassian.net"));
+        assert!(uses_cloud_search("issues.example.com", "https://api.atlassian.com/ex/jira/cloud-id"));
+        assert!(!uses_cloud_search("issues.example.com", "https://issues.example.com/jira"));
+        assert!(!uses_cloud_search("issues.example.com", "https://api.atlassian.com.example.com/ex/jira/cloud-id"));
     }
 
     #[test]
