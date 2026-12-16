@@ -5,7 +5,7 @@ use crate::{
 };
 use leptos::prelude::*;
 use nomd_common::api::{
-    CiStatus, EdgeKind, Node, NodeKind, NodeStatus, Ref, RefKind, RefStatus, ServerEvent,
+    CiStatus, Node, NodeKind, NodeStatus, Ref, RefKind, RefStatus, ServerEvent,
     SessionState,
 };
 use send_wrapper::SendWrapper;
@@ -34,14 +34,15 @@ impl OverallStatus {
         }
     }
 
-    fn class(self) -> &'static str {
+    /// The `data-work` value that selects the tint (see style.css); cards
+    /// that are pending or done have none.
+    fn tint(self) -> Option<&'static str> {
         match self {
-            Self::NeedsInput => "pill status-input",
-            Self::Blocked => "pill status-blocked",
-            Self::Ready => "pill status-ready",
-            Self::InProgress => "pill status-doing",
-            Self::Pending => "pill",
-            Self::Done => "pill status-done",
+            Self::NeedsInput => Some("input"),
+            Self::Blocked => Some("blocked"),
+            Self::Ready => Some("ready"),
+            Self::InProgress => Some("progress"),
+            Self::Pending | Self::Done => None,
         }
     }
 }
@@ -49,7 +50,6 @@ impl OverallStatus {
 fn overall_status(
     status: NodeStatus,
     session: Option<SessionState>,
-    waiting_on_dependency: bool,
     checks: impl IntoIterator<Item = CiStatus>,
 ) -> OverallStatus {
     use OverallStatus::*;
@@ -59,7 +59,7 @@ fn overall_status(
     if session == Some(SessionState::Waiting) {
         return NeedsInput;
     }
-    let mut blocked = status == NodeStatus::Blocked || waiting_on_dependency;
+    let mut blocked = status == NodeStatus::Blocked;
     let mut checking = false;
     let mut ready = false;
     for ci in checks {
@@ -81,27 +81,9 @@ fn overall_status(
 }
 
 fn assess(state: DeskState, node: &Node) -> (OverallStatus, Vec<String>) {
-    let dependencies = state.edges.with(|edges| {
-        edges
-            .values()
-            .filter(|e| e.from == node.id && e.kind == EdgeKind::DependsOn)
-            .map(|e| e.to)
-            .collect::<Vec<_>>()
-    });
-    let unfinished = state.nodes.with(|nodes| {
-        dependencies
-            .into_iter()
-            .filter(|id| {
-                nodes
-                    .get(id)
-                    .is_some_and(|n| n.with(|n| n.status != NodeStatus::Done))
-            })
-            .collect::<Vec<_>>()
-    });
     assess_card(
         node.status,
         state.session_of(node).map(|s| s.state),
-        &unfinished,
         state.refs_of(node.id).iter(),
     )
 }
@@ -109,7 +91,6 @@ fn assess(state: DeskState, node: &Node) -> (OverallStatus, Vec<String>) {
 fn assess_card<'a>(
     status: NodeStatus,
     session: Option<SessionState>,
-    unfinished: &[i64],
     refs: impl IntoIterator<Item = &'a Ref>,
 ) -> (OverallStatus, Vec<String>) {
     if status == NodeStatus::Done {
@@ -122,11 +103,6 @@ fn assess_card<'a>(
     if session == Some(SessionState::Waiting) {
         reasons.push("Session needs input".to_owned());
     }
-    match unfinished {
-        [] => {}
-        [id] => reasons.push(format!("Depends on unfinished card #{id}")),
-        ids => reasons.push(format!("{} unfinished dependencies", ids.len())),
-    }
     let checks = refs
         .into_iter()
         .filter(|r| {
@@ -138,7 +114,6 @@ fn assess_card<'a>(
     let status = overall_status(
         status,
         session,
-        !unfinished.is_empty(),
         checks.map(|(r, ci)| {
             reasons.push(format!("{} · {}", r.key, ci_label(ci)));
             ci
@@ -153,14 +128,38 @@ pub(super) fn includes(node: &Node) -> bool {
         && !matches!(node.kind, NodeKind::Portal | NodeKind::Note)
 }
 
-#[component]
-pub(super) fn WorkBadge(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
-    move || {
-        node.with(|n| {
-            let (status, reasons) = assess(state, n);
-            view! { <span class=status.class() title=reasons.join("\n")>{status.label()}</span> }
-        })
+/// The overall status of a card and what led to it.
+#[derive(Clone, PartialEq)]
+pub(super) struct CardStatus {
+    status: OverallStatus,
+    reasons: Vec<String>,
+}
+
+impl CardStatus {
+    pub(super) fn tint(&self) -> Option<&'static str> {
+        self.status.tint()
     }
+
+    pub(super) fn describe(&self) -> String {
+        let mut text = format!("Overall status: {}", self.status.label());
+        for reason in &self.reasons {
+            text.push('\n');
+            text.push_str(reason);
+        }
+        text
+    }
+}
+
+/// Follows the overall status of a card; notes and desk links have none.
+pub(super) fn card_status(state: DeskState, node: RwSignal<Node>) -> Memo<Option<CardStatus>> {
+    Memo::new(move |_| {
+        node.with(|n| {
+            (!matches!(n.kind, NodeKind::Portal | NodeKind::Note)).then(|| {
+                let (status, reasons) = assess(state, n);
+                CardStatus { status, reasons }
+            })
+        })
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -225,7 +224,7 @@ fn work_groups(groups: &WorkGroups, sort: WorkSort) -> impl IntoView + use<> {
         sort.order(&mut rows);
         view! {
         <section>
-            <h4>{group.label()} <span>{rows.len()}</span></h4>
+            <h4 data-work=group.tint()>{group.label()} <span>{rows.len()}</span></h4>
             <ul>
                 {rows.iter().map(|row| view! {
                     <li>
@@ -278,23 +277,11 @@ async fn load_all_work() -> Result<(WorkGroups, Vec<String>), api::ApiError> {
                 continue;
             }
         };
-        let statuses: BTreeMap<_, _> = snapshot.nodes.iter().map(|n| (n.id, n.status)).collect();
         for node in snapshot.nodes.iter().filter(|n| includes(n)) {
-            let unfinished: Vec<_> = snapshot
-                .edges
-                .iter()
-                .filter(|e| {
-                    e.from == node.id
-                        && e.kind == EdgeKind::DependsOn
-                        && statuses.get(&e.to).is_some_and(|s| *s != NodeStatus::Done)
-                })
-                .map(|e| e.to)
-                .collect();
             let session = node.session_id.and_then(|id| sessions.get(&id));
             let (status, reasons) = assess_card(
                 node.status,
                 session.map(|s| s.state),
-                &unfinished,
                 snapshot.refs.iter().filter(|r| r.node_id == node.id),
             );
             let mut row = WorkRow::new(node, Some(snapshot.desk.name.clone()), reasons);
@@ -413,38 +400,13 @@ mod tests {
     #[test]
     fn categorizes_live_work() {
         use OverallStatus::*;
-        assert!(overall_status(NodeStatus::Todo, None, false, []) == Pending);
-        assert!(overall_status(NodeStatus::Doing, None, false, [CiStatus::Ready]) == Ready);
-        assert!(
-            overall_status(
-                NodeStatus::Doing,
-                None,
-                false,
-                [CiStatus::Ready, CiStatus::Pending]
-            ) == InProgress
-        );
-        assert!(overall_status(NodeStatus::Todo, None, false, [CiStatus::Success]) == Pending);
-        assert!(
-            overall_status(
-                NodeStatus::Doing,
-                None,
-                false,
-                [CiStatus::Ready, CiStatus::Failure]
-            ) == Blocked
-        );
-        assert!(overall_status(NodeStatus::Doing, None, false, [CiStatus::NeedsUpdate]) == Blocked);
-        assert!(overall_status(NodeStatus::Doing, None, true, [CiStatus::Ready]) == Blocked);
-        assert!(
-            overall_status(NodeStatus::Blocked, Some(SessionState::Waiting), false, [])
-                == NeedsInput
-        );
-        assert!(
-            overall_status(
-                NodeStatus::Done,
-                Some(SessionState::Waiting),
-                true,
-                [CiStatus::Failure]
-            ) == Done
-        );
+        assert!(overall_status(NodeStatus::Todo, None, []) == Pending);
+        assert!(overall_status(NodeStatus::Doing, None, [CiStatus::Ready]) == Ready);
+        assert!(overall_status(NodeStatus::Doing, None, [CiStatus::Ready, CiStatus::Pending]) == InProgress);
+        assert!(overall_status(NodeStatus::Todo, None, [CiStatus::Success]) == Pending);
+        assert!(overall_status(NodeStatus::Doing, None, [CiStatus::Ready, CiStatus::Failure]) == Blocked);
+        assert!(overall_status(NodeStatus::Doing, None, [CiStatus::NeedsUpdate]) == Blocked);
+        assert!(overall_status(NodeStatus::Blocked, Some(SessionState::Waiting), []) == NeedsInput);
+        assert!(overall_status(NodeStatus::Done, Some(SessionState::Waiting), [CiStatus::Failure]) == Done);
     }
 }

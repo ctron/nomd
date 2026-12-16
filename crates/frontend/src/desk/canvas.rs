@@ -557,11 +557,15 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
         })
     };
     let status = move || node.with(|n| n.status);
+    let work = super::work::card_status(state, node);
+    let work_text = move || work.with(|w| w.as_ref().map(super::work::CardStatus::describe));
 
     view! {
         <div
             class="node"
             data-node=id
+            data-work=move || work.with(|w| w.as_ref().and_then(super::work::CardStatus::tint))
+            title=work_text
             class:selected=move || state.selection.get() == Selection::Node(id)
             class:dragging=move || state.dragging.get() == Some(id)
             class:done=move || status() == NodeStatus::Done
@@ -599,6 +603,8 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
             class:put-away=move || node.with(|n| n.hidden)
             style=style
         >
+            // the tint of the card, in words
+            <span class="sr-only">{work_text}</span>
             {move || {
                 if node.with(|n| n.session_id.is_some()) {
                     view! { <super::session::SessionCardBody state node /> }.into_any()
@@ -607,13 +613,7 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
                 } else {
                     view! {
                         <div class="node-head">
-                            {move || {
-                                if node.with(|n| n.kind == NodeKind::Note) {
-                                    view! { <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span> }.into_any()
-                                } else {
-                                    view! { <super::work::WorkBadge state node /> }.into_any()
-                                }
-                            }}
+                            <span class=move || format!("pill status-{}", status())>{move || status().as_str()}</span>
                             {move || {
                                 let k = node.with(|n| n.kind);
                                 matches!(k, NodeKind::Bug | NodeKind::Feature)

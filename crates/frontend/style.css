@@ -160,7 +160,13 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
   border-radius: 8px; box-shadow: 0 1px 3px rgb(0 0 0 / .08);
   cursor: pointer;
 }
-.node.note { background: color-mix(in srgb, var(--card) 85%, #f5d76e); }
+/* the overall status of a card: a light tint, also on the group headings of the work views */
+[data-work="input"] { --work-color: #f59e0b; }
+[data-work="blocked"] { --work-color: #e5484d; }
+[data-work="ready"] { --work-color: #2fae5b; }
+[data-work="progress"] { --work-color: #3b82f6; }
+.node[data-work], .work-panel h4[data-work] { background: color-mix(in srgb, var(--work-color) 10%, var(--card)); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .node.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 .node.dragging { box-shadow: 0 8px 20px rgb(0 0 0 / .18); cursor: grabbing; z-index: 1; }
 .node.done .node-title { text-decoration: line-through; color: var(--muted); }
@@ -191,8 +197,6 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .pill { font-size: .7rem; padding: .05rem .45rem; border-radius: 99px; background: var(--bg); color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .pill.status-doing { background: #dbe7ff; color: #1f4fbf; }
 .pill.status-blocked { background: #ffe1dc; color: #b3361f; }
-.pill.status-input { background: #fff8c5; color: #633c01; }
-.pill.status-ready { background: #dcf3e2; color: #1f7a3d; }
 .pill.status-done { background: #dcf3e2; color: #1f7a3d; }
 /* the kind (bug, feature): outlined, unlike the status */
 .pill.kind { background: none; border: 1px solid currentColor; padding: 0 .4rem; }
