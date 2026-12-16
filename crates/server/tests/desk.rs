@@ -109,6 +109,17 @@ async fn optimistic_concurrency() {
     let n3: Node = test::call_and_read_body_json(&app, req).await;
     assert_eq!((n3.x, n3.y, n3.version, n3.title.as_str()), (10.5, -3.0, 3, "first"));
 
+    // a color stays until it is cleared with null
+    for (body, color) in [
+        (json!({"color": "#ff0000"}), Some("#ff0000")),
+        (json!({"x": 1.0}), Some("#ff0000")),
+        (json!({"color": null}), None),
+    ] {
+        let req = test::TestRequest::patch().uri(&uri).insert_header(auth(&ta)).set_json(body).to_request();
+        let n: Node = test::call_and_read_body_json(&app, req).await;
+        assert_eq!(n.color.as_deref(), color);
+    }
+
     // invalid values
     for body in [json!({"color": "red; background: url(x)"}), json!({"title": "  "}), json!({"w": 1.0})] {
         let req = test::TestRequest::patch().uri(&uri).insert_header(auth(&ta)).set_json(body).to_request();

@@ -224,6 +224,16 @@ pub struct RemoteLink {
     pub desk: String,
 }
 
+/// For `Option<Option<T>>` fields: a `null` in the JSON is `Some(None)`, and
+/// not, as by default, the same as a missing field.
+fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
 /// Partial update. When `version` is given, the update fails with 409 if the
 /// node changed meanwhile; without it, last write wins (used for moving nodes).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -239,7 +249,7 @@ pub struct UpdateNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<NodeStatus>,
     /// `Some(None)` clears the color
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub color: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<f64>,

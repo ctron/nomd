@@ -7,6 +7,7 @@
   --border: #dcdad5;
   --error: #c0392b;
   --prompt: #0f7b8a;
+  --session: #8b6cf0;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--fg);
   background: var(--bg);
@@ -231,7 +232,11 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .inspector textarea { flex: 1; min-height: 8rem; resize: none; font: inherit; padding: .5rem .6rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
 .inspector select { font: inherit; padding: .45rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
 .inspector .color { display: flex; align-items: center; gap: .2rem; }
-.inspector input[type=color] { padding: 0; width: 2.4rem; height: 2.2rem; }
+.inspector input[type=color] { --node-color: var(--border); padding: 0; width: 2.4rem; height: 2.2rem; }
+.inspector input[type=color].session { --node-color: var(--session); }
+/* the browser sets the picker's value as inline style, hence !important */
+.inspector input[type=color]::-webkit-color-swatch { background: var(--node-color) !important; }
+.inspector input[type=color]::-moz-color-swatch { background: var(--node-color) !important; }
 .warn { color: #8a5a00; font-size: .85rem; }
 
 .toast {
@@ -319,7 +324,7 @@ button.copy.copy-failed { background: var(--error); color: white; }
 .pill.session-idle { background: var(--bg); color: var(--muted); }
 .pill.session-ended { background: #e9e9ec; color: #55555c; }
 .pill.session-archived { background: none; color: var(--muted); border: 1px dashed var(--border); }
-.node.session { --node-color: #8b6cf0; }
+.node.session { --node-color: var(--session); }
 .node.session .node-head { align-items: center; }
 .node.session .node-title.ellipsis { display: block; }
 .node.session .node-head.compact { max-height: 1.2rem; overflow: hidden; }

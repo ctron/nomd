@@ -256,9 +256,16 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                             <span class="color">
                                 <input
                                     type="color"
+                                    // the swatch shows --node-color, like the card: without a
+                                    // color that is the default of the theme and kind of card
+                                    class:session=move || node.with(|n| n.session_id.is_some())
+                                    style=move || {
+                                        let c = color.get();
+                                        if c.is_empty() { c } else { format!("--node-color: {c};") }
+                                    }
                                     prop:value=move || {
                                         let c = color.get();
-                                        if c.len() == 7 { c } else { "#3b6fd8".into() }
+                                        if c.len() == 7 { c } else { "#dcdad5".into() }
                                     }
                                     on:input=move |ev| color.set(event_target_value(&ev))
                                     on:change=move |ev| {
@@ -271,6 +278,7 @@ fn NodeEditor(state: DeskState, node: RwSignal<Node>) -> impl IntoView {
                                     type="button"
                                     class="link small"
                                     title="No color"
+                                    class:hidden=move || color.with(|c| c.is_empty())
                                     on:click=move |_| {
                                         color.set(String::new());
                                         apply(UpdateNode { color: Some(None), ..Default::default() });
