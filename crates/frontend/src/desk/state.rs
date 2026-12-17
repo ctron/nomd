@@ -4,13 +4,32 @@ use leptos::prelude::*;
 use nomd_common::api::{Change, ChangeEvent, Desk, DeskSnapshot, Edge, Node, NodeKind, NodeStatus, Ref, Session};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Selection {
     None,
     Node(i64),
+    Group(Vec<i64>),
     Edge(i64),
     /// The panel with all sessions (shown in place of the inspector)
     Sessions,
+}
+
+impl Selection {
+    pub fn cards(&self) -> &[i64] {
+        match self {
+            Self::Node(id) => std::slice::from_ref(id),
+            Self::Group(ids) => ids,
+            _ => &[],
+        }
+    }
+
+    pub fn from_cards(ids: Vec<i64>) -> Self {
+        match ids.as_slice() {
+            [] => Self::None,
+            [id] => Self::Node(*id),
+            _ => Self::Group(ids),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -24,8 +43,8 @@ pub struct DeskState {
     /// All sessions of the user (not only those on this desk)
     pub sessions: RwSignal<BTreeMap<i64, Session>>,
     pub selection: RwSignal<Selection>,
-    /// The node being dragged locally; remote position updates for it are ignored.
-    pub dragging: RwSignal<Option<i64>>,
+    /// Nodes being dragged locally; remote position updates for them are ignored.
+    pub dragging: RwSignal<Vec<i64>>,
     pub error: RwSignal<Option<String>>,
     pub deleted: RwSignal<bool>,
     /// A node just created here: its editor selects the title for typing
@@ -51,7 +70,7 @@ impl DeskState {
             refs: RwSignal::new(BTreeMap::new()),
             sessions: RwSignal::new(BTreeMap::new()),
             selection: RwSignal::new(Selection::None),
-            dragging: RwSignal::new(None),
+            dragging: RwSignal::new(Vec::new()),
             error: RwSignal::new(None),
             deleted: RwSignal::new(false),
             fresh: RwSignal::new(None),
@@ -129,7 +148,7 @@ impl DeskState {
                 if n.version <= cur.version {
                     return;
                 }
-                if self.dragging.get_untracked() == Some(n.id) {
+                if self.dragging.with_untracked(|ids| ids.contains(&n.id)) {
                     sig.set(Node { x: cur.x, y: cur.y, ..n });
                 } else {
                     sig.set(n);
@@ -147,8 +166,11 @@ impl DeskState {
         });
         self.edges.update(|m| m.retain(|_, e| e.from != id && e.to != id));
         self.refs.update(|m| m.retain(|_, r| r.node_id != id));
-        if self.selection.get_untracked() == Selection::Node(id) {
-            self.selection.set(Selection::None);
+        let selection = self.selection.get_untracked();
+        if selection.cards().contains(&id) {
+            self.selection.set(Selection::from_cards(
+                selection.cards().iter().copied().filter(|&card| card != id).collect(),
+            ));
         }
     }
 
@@ -244,7 +266,7 @@ impl DeskState {
         }
         let sel = self.selection.get_untracked();
         let still_there = match sel {
-            Selection::None | Selection::Sessions => true,
+            Selection::None | Selection::Sessions | Selection::Group(_) => true,
             Selection::Node(id) => self.node(id).is_some(),
             Selection::Edge(id) => self.edges.with_untracked(|m| m.contains_key(&id)),
         };

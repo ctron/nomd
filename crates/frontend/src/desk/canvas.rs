@@ -36,13 +36,13 @@ impl Default for Viewport {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Gesture {
     None,
     /// `moved`: more than a click (a click on the canvas deselects)
     Pan { sx: f64, sy: f64, px: f64, py: f64, moved: bool },
     /// `cx`/`cy`: where the press was (screen); not `moved`: a click, which selects
-    Drag { id: i64, off_x: f64, off_y: f64, cx: f64, cy: f64, moved: bool },
+    Drag { id: i64, origins: Vec<(i64, f64, f64)>, sx: f64, sy: f64, cx: f64, cy: f64, moved: bool },
     Connect { from: i64 },
     Resize { id: i64, sx: f64, sy: f64, cx: f64, cy: f64, w: f64, h: f64, moved: bool },
 }
@@ -173,11 +173,15 @@ pub fn Canvas(
             Gesture::Connect { from }
         } else if let Some(n) = closest(&target, "[data-node]") {
             let Some(id) = id_attr(&n, "data-node") else { return };
-            let Some(node) = state.node(id) else { return };
-            let node = node.get_untracked();
-            // selecting (and opening the side panel) waits for the release: only a click selects
+            let selection = state.selection.get_untracked();
+            let ids = if selection.cards().contains(&id) { selection.cards() } else { &[id] };
+            let origins = ids.iter().filter_map(|&id| {
+                state.node(id).and_then(|node| node.with_untracked(|n| {
+                    (!state.hidden(n)).then_some((id, n.x, n.y))
+                }))
+            }).collect();
             let (cx, cy) = (ev.client_x() as f64, ev.client_y() as f64);
-            Gesture::Drag { id, off_x: wx - node.x, off_y: wy - node.y, cx, cy, moved: false }
+            Gesture::Drag { id, origins, sx: wx, sy: wy, cx, cy, moved: false }
         } else if let Some(e) = closest(&target, "[data-edge]") {
             if let Some(id) = id_attr(&e, "data-edge") {
                 state.selection.set(Selection::Edge(id));
@@ -211,24 +215,29 @@ pub fn Canvas(
                 v.py = py + ev.client_y() as f64 - sy;
             });
         }
-        Gesture::Drag { id, off_x, off_y, cx, cy, moved } => {
-            let Some(sig) = state.node(id) else { return };
+        Gesture::Drag { id, origins, sx, sy, cx, cy, moved } => {
             if !moved {
                 if (ev.client_x() as f64 - cx).hypot(ev.client_y() as f64 - cy) < CLICK_SLOP {
                     return;
                 }
-                state.dragging.set(Some(id));
-                gesture.set_value(Gesture::Drag { id, off_x, off_y, cx, cy, moved: true });
+                state.dragging.set(origins.iter().map(|&(id, _, _)| id).collect());
             }
             let (wx, wy) = to_world(ev.client_x(), ev.client_y());
-            sig.update(|n| {
-                n.x = (wx - off_x).round();
-                n.y = (wy - off_y).round();
-            });
-            // over a portal, or (a session card) over a card that takes its session?
-            let target = drop_target_at(state, wx, wy, id);
+            let (dx, dy) = ((wx - sx).round(), (wy - sy).round());
+            for &(id, x, y) in &origins {
+                if let Some(sig) = state.node(id) {
+                    sig.update(|n| {
+                        n.x = x + dx;
+                        n.y = y + dy;
+                    });
+                }
+            }
+            let target = state.dragging.with_untracked(|ids| drop_target_at(state, wx, wy, ids));
             if state.drop_target.get_untracked() != target {
                 state.drop_target.set(target);
+            }
+            if !moved {
+                gesture.set_value(Gesture::Drag { id, origins, sx, sy, cx, cy, moved: true });
             }
         }
         Gesture::Connect { from } => {
@@ -240,7 +249,7 @@ pub fn Canvas(
                 if (ev.client_x() as f64 - cx).hypot(ev.client_y() as f64 - cy) < CLICK_SLOP {
                     return;
                 }
-                state.dragging.set(Some(id));
+                state.dragging.set(vec![id]);
                 gesture.set_value(Gesture::Resize { id, sx, sy, cx, cy, w, h, moved: true });
             }
             let (wx, wy) = to_world(ev.client_x(), ev.client_y());
@@ -256,40 +265,38 @@ pub fn Canvas(
         let g = gesture.get_value();
         gesture.set_value(Gesture::None);
         match g {
-            Gesture::Drag { id, moved: true, .. } if state.drop_target.get_untracked().is_some() => {
-                let target = state.drop_target.get_untracked().unwrap_or_default();
+            Gesture::Drag { id, origins, moved: true, .. } => {
+                let (wx, wy) = to_world(ev.client_x(), ev.client_y());
+                let target = (ev.type_() == "pointerup")
+                    .then(|| state.dragging.with_untracked(|ids| drop_target_at(state, wx, wy, ids)))
+                    .flatten();
                 state.drop_target.set(None);
-                state.dragging.set(None);
-                let portal = state.node(target).is_some_and(|n| n.with_untracked(|n| n.kind == NodeKind::Portal));
-                if portal {
-                    move_through(state, id, target);
+                state.dragging.set(Vec::new());
+                if let Some(target) = target {
+                    if state.node(target).is_some_and(|n| n.with_untracked(|n| n.kind == NodeKind::Portal)) {
+                        move_through(state, origins.into_iter().map(|(id, _, _)| id).collect(), target);
+                    } else {
+                        merge_session_card(state, id, target);
+                    }
                 } else {
-                    merge_session_card(state, id, target);
-                }
-            }
-            Gesture::Drag { id, moved: true, .. } | Gesture::Resize { id, moved: true, .. } => {
-                state.dragging.set(None);
-                let Some(sig) = state.node(id) else { return };
-                let n = sig.get_untracked();
-                let upd = if matches!(g, Gesture::Resize { .. }) {
-                    UpdateNode { w: Some(n.w), h: Some(n.h), ..Default::default() }
-                } else {
-                    UpdateNode { x: Some(n.x), y: Some(n.y), ..Default::default() }
-                };
-                spawn_local(async move {
-                    match api::update_node(id, upd).await {
-                        Ok(n) => state.upsert_node(n),
-                        Err(e) => {
-                            state.show_error(e.to_string());
-                            if let Ok(n) = api::get_node(id).await {
-                                // force the server position/size back in
-                                if let Some(sig) = state.node(id) {
-                                    sig.set(n);
-                                }
-                            }
+                    for (id, _, _) in origins {
+                        if let Some(node) = state.node(id) {
+                            let upd = node.with_untracked(|n| UpdateNode {
+                                x: Some(n.x), y: Some(n.y), ..Default::default()
+                            });
+                            save_geometry(state, id, upd);
                         }
                     }
-                });
+                }
+            }
+            Gesture::Resize { id, moved: true, .. } => {
+                state.dragging.set(Vec::new());
+                if let Some(node) = state.node(id) {
+                    let upd = node.with_untracked(|n| UpdateNode {
+                        w: Some(n.w), h: Some(n.h), ..Default::default()
+                    });
+                    save_geometry(state, id, upd);
+                }
             }
             Gesture::Connect { from } => {
                 connect_line.set(None);
@@ -321,7 +328,17 @@ pub fn Canvas(
                 }
             }
             Gesture::Pan { moved: false, .. } => state.selection.set(Selection::None),
-            Gesture::Drag { id, moved: false, .. } | Gesture::Resize { id, moved: false, .. } => {
+            Gesture::Drag { id, moved: false, .. } if ev.shift_key() && ev.type_() == "pointerup" => {
+                let mut ids = state.selection.get_untracked().cards().to_vec();
+                if ids.contains(&id) {
+                    ids.retain(|&card| card != id);
+                } else {
+                    ids.push(id);
+                }
+                state.selection.set(Selection::from_cards(ids));
+            }
+            Gesture::Drag { id, moved: false, .. } | Gesture::Resize { id, moved: false, .. }
+                if ev.type_() == "pointerup" => {
                 state.selection.set(Selection::Node(id));
             }
             _ => {}
@@ -330,6 +347,9 @@ pub fn Canvas(
 
     let navigate = leptos_router::hooks::use_navigate();
     let on_dblclick = move |ev: ev::MouseEvent| {
+        if ev.shift_key() {
+            return;
+        }
         // not `ev.target()`: the pointer capture of the first click makes that the canvas
         let Some(target) = document().element_from_point(ev.client_x() as f32, ev.client_y() as f32) else {
             return;
@@ -371,7 +391,7 @@ pub fn Canvas(
                 ev.prevent_default();
                 delete_edge(state, id);
             }
-            Selection::None | Selection::Sessions => {}
+            Selection::None | Selection::Sessions | Selection::Group(_) => {}
         }
     });
     on_cleanup(move || keys.remove());
@@ -566,8 +586,8 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
             data-node=id
             data-work=move || work.with(|w| w.as_ref().and_then(super::work::CardStatus::tint))
             title=work_text
-            class:selected=move || state.selection.get() == Selection::Node(id)
-            class:dragging=move || state.dragging.get() == Some(id)
+            class:selected=move || state.selection.with(|selection| selection.cards().contains(&id))
+            class:dragging=move || state.dragging.with(|ids| ids.contains(&id))
             class:done=move || status() == NodeStatus::Done
             class:note=move || node.with(|n| n.kind == NodeKind::Note)
             class:session=move || node.with(|n| n.session_id.is_some())
@@ -637,21 +657,41 @@ fn NodeCard(state: DeskState, node: ArcRwSignal<Node>) -> impl IntoView {
 /// the desk or a card.
 pub const SESSION_DRAG: &str = "application/x-nomd-session";
 
-/// Where the dragged card would go when dropped at the world point: a portal
-/// (portals themselves don't go through portals), or, for a card made from a
-/// session, a card without a session (it takes the session over).
-fn drop_target_at(state: DeskState, x: f64, y: f64, dragged: i64) -> Option<i64> {
-    let kind = state.node(dragged)?.with_untracked(|n| n.kind);
-    if kind == NodeKind::Portal {
+fn save_geometry(state: DeskState, id: i64, upd: UpdateNode) {
+    spawn_local(async move {
+        match api::update_node(id, upd).await {
+            Ok(n) => state.upsert_node(n),
+            Err(e) => {
+                state.show_error(e.to_string());
+                restore_node(state, id).await;
+            }
+        }
+    });
+}
+
+async fn restore_node(state: DeskState, id: i64) {
+    if let Ok(n) = api::get_node(id).await
+        && let Some(sig) = state.node(id)
+    {
+        sig.set(n);
+    }
+}
+
+/// A group can go through a portal if all its members are transferable.
+fn drop_target_at(state: DeskState, x: f64, y: f64, dragged: &[i64]) -> Option<i64> {
+    if dragged.is_empty() || dragged.iter().any(|&id| {
+        state.node(id).is_none_or(|n| n.with_untracked(|n| n.kind == NodeKind::Portal))
+    }) {
         return None;
     }
-    let session_card = kind == NodeKind::Session;
+    let session_card = dragged.len() == 1
+        && state.node(dragged[0])?.with_untracked(|n| n.kind == NodeKind::Session);
     state.nodes.with_untracked(|m| {
         m.values().rev().find_map(|n| {
             n.with_untracked(|n| {
                 let takes = n.kind == NodeKind::Portal
                     || (session_card && n.session_id.is_none() && n.kind != NodeKind::Session);
-                (n.id != dragged
+                (!dragged.contains(&n.id)
                     && takes
                     && !state.hidden(n)
                     && x >= n.x
@@ -679,38 +719,34 @@ fn merge_session_card(state: DeskState, id: i64, target: i64) {
             }
             Err(e) => {
                 state.show_error(e.to_string());
-                if let Ok(n) = api::get_node(id).await
-                    && let Some(sig) = state.node(id)
-                {
-                    sig.set(n);
-                }
+                restore_node(state, id).await;
             }
         }
     });
 }
 
-/// Move a card to the desk behind a portal; on failure it goes back to
-/// where the server has it.
-fn move_through(state: DeskState, id: i64, portal: i64) {
+/// Move the selection through a portal in one request.
+fn move_through(state: DeskState, ids: Vec<i64>, portal: i64) {
     let desk = state
         .node(portal)
         .and_then(|p| p.with_untracked(|p| p.target_desk_id))
         .and_then(|d| state.desks.with_untracked(|m| m.get(&d).map(|d| d.name.clone())))
         .unwrap_or_else(|| "the other desk".into());
-    let title = state.node(id).map(|n| n.with_untracked(|n| n.title.clone())).unwrap_or_default();
     spawn_local(async move {
-        match api::move_node(id, portal).await {
+        let count = ids.len();
+        match api::move_nodes(ids.clone(), portal).await {
             Ok(_) => {
-                state.remove_node(id);
+                for id in ids {
+                    state.remove_node(id);
+                }
                 state.refresh_desks();
-                state.show_notice(format!("Moved \u{201c}{title}\u{201d} to {desk}"));
+                let label = if count == 1 { "card" } else { "cards" };
+                state.show_notice(format!("Moved {count} {label} to {desk}"));
             }
             Err(e) => {
                 state.show_error(e.to_string());
-                if let Ok(n) = api::get_node(id).await
-                    && let Some(sig) = state.node(id)
-                {
-                    sig.set(n);
+                for id in ids {
+                    restore_node(state, id).await;
                 }
             }
         }

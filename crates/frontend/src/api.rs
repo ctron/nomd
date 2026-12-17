@@ -6,7 +6,7 @@ use nomd_common::{
     api::{
         Desk, DeskSnapshot, Edge, ErrorBody, LoginRequest, Me, NewDesk, NewEdge, NewNode, NewRef,
         Node, ORIGIN_HEADER, Ref, UpdateDesk, UpdateNode, Session, UpdateSession, Machine,
-        ApiToken, CreatedToken, NewToken, MoveNode, UpdateMe, RemoteLink,
+        ApiToken, CreatedToken, NewToken, MoveNode, MoveNodes, UpdateMe, RemoteLink,
         Integration, NewIntegration, UpdateIntegration, ImportItem, ImportRequest, Imported,
     },
 };
@@ -138,12 +138,12 @@ pub async fn update_node(id: i64, upd: UpdateNode) -> Result<Node, ApiError> {
     send(Request::patch(&format!("/api/nodes/{id}")), &upd).await
 }
 
-/// Move a card to the desk a portal leads to.
-pub async fn move_node(id: i64, portal: i64) -> Result<Node, ApiError> {
-    send(Request::post(&format!("/api/nodes/{id}/move")), &MoveNode { portal: Some(portal), desk: None }).await
+/// Move the selected cards to the desk a portal leads to.
+pub async fn move_nodes(ids: Vec<i64>, portal: i64) -> Result<Vec<Node>, ApiError> {
+    let destination = MoveNode { portal: Some(portal), desk: None };
+    send(Request::post("/api/nodes/move"), &MoveNodes { ids, destination }).await
 }
 
-/// Move a card to a desk picked from a list.
 pub async fn move_to_desk(id: i64, desk: i64) -> Result<Node, ApiError> {
     send(Request::post(&format!("/api/nodes/{id}/move")), &MoveNode { portal: None, desk: Some(desk) }).await
 }

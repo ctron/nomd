@@ -4,7 +4,7 @@ use crate::{AppState, auth::AuthUser, error::ApiError, service};
 use actix_web::{FromRequest, HttpRequest, HttpResponse, dev::Payload, web};
 use crate::auth::Via;
 use nomd_common::api::{
-    ImportRequest, MoveNode, NewDesk, NewEdge, NewIntegration, NewNode, NewRef, NewStart, NewToken, ORIGIN_HEADER,
+    ImportRequest, MoveNode, MoveNodes, NewDesk, NewEdge, NewIntegration, NewNode, NewRef, NewStart, NewToken, ORIGIN_HEADER,
     SessionReport, UpdateDesk, UpdateIntegration, UpdateNode, UpdateSession,
 };
 use std::future::{Ready, ready};
@@ -24,6 +24,7 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
     .route("/desks/{id}/snapshot", web::get().to(snapshot))
     .route("/desks/{id}/nodes", web::post().to(create_node))
     .route("/desks/{id}/edges", web::post().to(create_edge))
+    .route("/nodes/move", web::post().to(move_nodes))
     .service(
         web::resource("/nodes/{id}")
             .route(web::get().to(get_node))
@@ -152,6 +153,17 @@ async fn move_node(
 ) -> Res {
     let n = service::nodes::move_to(&ctx(&state, &user, o), *id, body.into_inner()).await?;
     Ok(HttpResponse::Ok().json(n))
+}
+
+async fn move_nodes(
+    user: AuthUser,
+    state: web::Data<AppState>,
+    o: Origin,
+    body: web::Json<MoveNodes>,
+) -> Res {
+    let MoveNodes { ids, destination } = body.into_inner();
+    let nodes = service::nodes::move_many(&ctx(&state, &user, o), &ids, destination).await?;
+    Ok(HttpResponse::Ok().json(nodes))
 }
 
 async fn remote_links(user: AuthUser, state: web::Data<AppState>, o: Origin, id: web::Path<i64>) -> Res {

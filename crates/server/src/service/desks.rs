@@ -4,7 +4,7 @@ use nomd_common::api::{Change, Desk, DeskSnapshot, NewDesk, UpdateDesk};
 use nomd_entity::{desk, node};
 use time::OffsetDateTime;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     sea_query::{Expr, ExprTrait},
 };
 use std::collections::HashMap;
@@ -31,9 +31,13 @@ fn valid_name(name: &str) -> Result<String, ApiError> {
 
 /// Load a desk owned by the current user.
 pub async fn owned(ctx: &Ctx<'_>, id: i64) -> Result<desk::Model, ApiError> {
+    owned_on(ctx.db, ctx.user_id, id).await
+}
+
+pub(super) async fn owned_on(db: &impl ConnectionTrait, user_id: i64, id: i64) -> Result<desk::Model, ApiError> {
     desk::Entity::find_by_id(id)
-        .filter(desk::Column::UserId.eq(ctx.user_id))
-        .one(ctx.db)
+        .filter(desk::Column::UserId.eq(user_id))
+        .one(db)
         .await?
         .ok_or(ApiError::NotFound)
 }

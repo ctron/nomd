@@ -3,6 +3,7 @@ mod common;
 use actix_web::{App, http::StatusCode, test};
 use nomd_common::api::*;
 use nomd_server::configure;
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
 macro_rules! app {
@@ -324,4 +325,62 @@ async fn moving_to_a_desk_from_a_list() {
     assert_eq!(call!(app, delete, &ta, format!("/api/remote-links/{}", lb[0].id), json!({})).status(), StatusCode::NO_CONTENT);
     let _: Node = json_of!(app, post, &ta, mv(b.id), json!({"desk": archive.id}));
     assert_eq!(edge_names!(app, &ta, archive.id), vec![]);
+}
+
+#[actix_web::test]
+async fn batch_move_keeps_internal_edges_and_rejects_the_whole_selection() {
+    let (db, ta, _) = common::db_with_users().await;
+    let state = common::state(&db);
+    let app = app!(state);
+
+    let source: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Source"}));
+    let target: Desk = json_of!(app, post, &ta, "/api/desks", json!({"name": "Target"}));
+    let nodes = format!("/api/desks/{}/nodes", source.id);
+    let edges = format!("/api/desks/{}/edges", source.id);
+    let source_snapshot = format!("/api/desks/{}/snapshot", source.id);
+    let target_snapshot = format!("/api/desks/{}/snapshot", target.id);
+    let portal: Node = json_of!(app, post, &ta, nodes, json!({
+        "kind": "portal", "title": "", "target_desk_id": target.id
+    }));
+    let a: Node = json_of!(app, post, &ta, nodes, json!({"title": "a", "x": 20}));
+    let b: Node = json_of!(app, post, &ta, nodes, json!({"title": "b", "x": 320}));
+    let c: Node = json_of!(app, post, &ta, nodes, json!({"title": "c"}));
+    let internal: Edge = json_of!(app, post, &ta, edges, json!({"from": a.id, "to": b.id}));
+    let _: Edge = json_of!(app, post, &ta, edges, json!({"from": b.id, "to": c.id}));
+
+    let rejected = call!(app, post, &ta, "/api/nodes/move", json!({
+        "ids": [a.id, portal.id], "portal": portal.id
+    }));
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    // Fail the second card write after the first card and its edges have been updated.
+    db.execute_unprepared(&format!(
+        "CREATE TRIGGER reject_batch_move BEFORE UPDATE OF desk_id ON nodes
+         WHEN OLD.id = {} BEGIN SELECT RAISE(ABORT, 'test move failure'); END",
+        b.id
+    )).await.unwrap();
+    let failed = call!(app, post, &ta, "/api/nodes/move", json!({
+        "ids": [a.id, b.id], "portal": portal.id
+    }));
+    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    db.execute_unprepared("DROP TRIGGER reject_batch_move").await.unwrap();
+    let before: DeskSnapshot = json_of!(app, get, &ta, source_snapshot, json!({}));
+    assert_eq!(before.nodes.len(), 4);
+    assert_eq!(before.edges.len(), 2);
+    assert!(before.edges.contains(&internal));
+    let empty: DeskSnapshot = json_of!(app, get, &ta, target_snapshot, json!({}));
+    assert!(empty.nodes.is_empty());
+    assert!(empty.edges.is_empty());
+
+    let moved: Vec<Node> = json_of!(app, post, &ta, "/api/nodes/move", json!({
+        "ids": [a.id, b.id], "portal": portal.id
+    }));
+    assert_eq!(moved.iter().map(|n| (n.id, n.desk_id, n.x)).collect::<Vec<_>>(),
+        vec![(a.id, target.id, a.x), (b.id, target.id, b.x)]);
+    let there: DeskSnapshot = json_of!(app, get, &ta, target_snapshot, json!({}));
+    assert_eq!(there.edges.len(), 1);
+    let edge = &there.edges[0];
+    assert_eq!((edge.id, edge.from, edge.to, edge.kind), (internal.id, a.id, b.id, internal.kind));
+    let here: DeskSnapshot = json_of!(app, get, &ta, source_snapshot, json!({}));
+    assert_eq!(here.edges.len(), 1);
+    assert_eq!((here.edges[0].from, here.edges[0].to), (portal.id, c.id));
 }

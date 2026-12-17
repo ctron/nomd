@@ -212,6 +212,14 @@ pub struct MoveNode {
     pub desk: Option<i64>,
 }
 
+/// Move cards from one desk to another in a single transaction.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MoveNodes {
+    pub ids: Vec<i64>,
+    #[serde(flatten)]
+    pub destination: MoveNode,
+}
+
 /// A connection of a card to a card on another desk, remembered when one of
 /// them moved; it comes back when they are on one desk again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

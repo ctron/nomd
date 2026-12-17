@@ -52,13 +52,17 @@ pub async fn list(db: &impl ConnectionTrait, desk_id: i64) -> Result<Vec<Node>, 
 
 /// Load a node on a desk owned by the current user.
 pub async fn owned(ctx: &Ctx<'_>, id: i64) -> Result<node::Model, ApiError> {
+    owned_on(ctx.db, ctx.user_id, id).await
+}
+
+async fn owned_on(db: &impl ConnectionTrait, user_id: i64, id: i64) -> Result<node::Model, ApiError> {
     let (n, d) = node::Entity::find_by_id(id)
         .find_also_related(desk::Entity)
-        .one(ctx.db)
+        .one(db)
         .await?
         .ok_or(ApiError::NotFound)?;
     match d {
-        Some(d) if d.user_id == ctx.user_id => Ok(n),
+        Some(d) if d.user_id == user_id => Ok(n),
         _ => Err(ApiError::NotFound),
     }
 }
@@ -463,50 +467,68 @@ async fn add_edge(
 /// one they are only remembered. Either way they come back when the cards
 /// are on one desk again.
 pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiError> {
-    let n = owned(ctx, id).await?;
+    let mut moved = move_many(ctx, &[id], to).await?;
+    Ok(moved.remove(0))
+}
+
+pub async fn move_many(ctx: &Ctx<'_>, ids: &[i64], to: MoveNode) -> Result<Vec<Node>, ApiError> {
+    let moving: HashSet<_> = ids.iter().copied().collect();
+    if ids.is_empty() || moving.len() != ids.len() {
+        return Err(ApiError::BadRequest("give a nonempty list of distinct cards".into()));
+    }
+
+    let txn = ctx.db.begin().await?;
+    let mut cards = HashMap::new();
+    for &id in ids {
+        let n = owned_on(&txn, ctx.user_id, id).await?;
+        if n.target_desk_id.is_some() {
+            return Err(ApiError::BadRequest("portals cannot be moved to another desk".into()));
+        }
+        cards.insert(id, n);
+    }
+    let source = cards[&ids[0]].desk_id;
+    if cards.values().any(|n| n.desk_id != source) {
+        return Err(ApiError::BadRequest("all cards must be on the same desk".into()));
+    }
     let (target, portal_id) = match (to.portal, to.desk) {
         (Some(portal_id), None) => {
-            let portal = owned(ctx, portal_id).await?;
+            let portal = owned_on(&txn, ctx.user_id, portal_id).await?;
             let target = portal
                 .target_desk_id
                 .ok_or_else(|| ApiError::BadRequest("cards can only be dropped on portals".into()))?;
-            if portal.desk_id != n.desk_id {
+            if portal.desk_id != source {
                 return Err(ApiError::BadRequest("the portal is on another desk".into()));
             }
             (target, Some(portal_id))
         }
         (None, Some(desk)) => {
-            desks::owned(ctx, desk).await?;
-            if desk == n.desk_id {
-                return Err(ApiError::BadRequest("the card is on this desk already".into()));
-            }
             let portal = node::Entity::find()
-                .filter(node::Column::DeskId.eq(n.desk_id))
+                .filter(node::Column::DeskId.eq(source))
                 .filter(node::Column::TargetDeskId.eq(desk))
                 .order_by_asc(node::Column::Id)
-                .one(ctx.db)
+                .one(&txn)
                 .await?;
             (desk, portal.map(|p| p.id))
         }
         _ => return Err(ApiError::BadRequest("give either a portal or a desk".into())),
     };
-    if n.target_desk_id.is_some() {
-        return Err(ApiError::BadRequest("portals cannot be moved to another desk".into()));
+    if source == target {
+        return Err(ApiError::BadRequest("the cards are on this desk already".into()));
     }
-    let source = n.desk_id;
-    let source_desk = desks::owned(ctx, source).await?;
-    let target_desk = desks::owned(ctx, target).await?;
-    if let Some(sid) = n.session_id {
-        let there = node::Entity::find()
+    let source_desk = desks::owned_on(&txn, ctx.user_id, source).await?;
+    let target_desk = desks::owned_on(&txn, ctx.user_id, target).await?;
+    let sessions: Vec<_> = cards.values().filter_map(|n| n.session_id).collect();
+    if !sessions.is_empty()
+        && node::Entity::find()
             .filter(node::Column::DeskId.eq(target))
-            .filter(node::Column::SessionId.eq(sid))
-            .one(ctx.db)
-            .await?;
-        if there.is_some() {
-            return Err(ApiError::Conflict(format!("this session is already on {}", target_desk.name)));
-        }
+            .filter(node::Column::SessionId.is_in(sessions))
+            .one(&txn)
+            .await?
+            .is_some()
+    {
+        return Err(ApiError::Conflict(format!("this session is already on {}", target_desk.name)));
     }
-    let mode = super::users::move_links(ctx.db, ctx.user_id).await?;
+    let mode = super::users::move_links(&txn, ctx.user_id).await?;
     let (to_portal, to_refs) = match (portal_id, mode) {
         // no portal: only remembered
         (None, _) => (false, false),
@@ -515,17 +537,18 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
         (Some(_), MoveLinks::Both) => (true, true),
     };
 
-    let txn = ctx.db.begin().await?;
     let mine = edge::Entity::find()
         .filter(edge::Column::DeskId.eq(source))
-        .filter(Condition::any().add(edge::Column::FromNode.eq(id)).add(edge::Column::ToNode.eq(id)))
+        .filter(Condition::any()
+            .add(edge::Column::FromNode.is_in(ids.iter().copied()))
+            .add(edge::Column::ToNode.is_in(ids.iter().copied())))
         .all(&txn)
         .await?;
     // what stays on each desk, for duplicate and cycle checks
     let mut source_edges: Vec<Edge> = super::edges::list(&txn, source)
         .await?
         .into_iter()
-        .filter(|e| e.from != id && e.to != id)
+        .filter(|e| !moving.contains(&e.from) && !moving.contains(&e.to))
         .collect();
     let mut target_edges = super::edges::list(&txn, target).await?;
     // portals: those on the source desk (id -> where to), and the first one on
@@ -552,28 +575,32 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
     let mut new_refs: Vec<reference::Model> = Vec::new();
     let mut gone_refs: Vec<reference::Model> = Vec::new();
 
-    // 1. cards this one was connected to before an earlier move, and which are
-    // on the target desk: the connection comes back, its stand-ins go
-    let remembered = links_of(&txn, id).await?;
-    let partners: HashMap<i64, i64> = node::Entity::find()
-        .filter(node::Column::Id.is_in(remembered.iter().map(|l| partner(l, id))))
-        .all(&txn)
-        .await?
-        .into_iter()
-        .map(|n| (n.id, n.desk_id))
-        .collect();
+    // Edges inside the selection keep their identity and kind.
+    for e in mine.iter().filter(|e| moving.contains(&e.from_node) && moving.contains(&e.to_node)) {
+        let mut active: edge::ActiveModel = e.clone().into();
+        active.desk_id = Set(target);
+        let edge = super::edges::to_api(active.update(&txn).await?)?;
+        target_edges.push(edge.clone());
+        new_edges.push(edge);
+    }
+
+    // Restore remembered connections whose endpoints will share the target desk.
     let mut reunited = HashSet::new();
-    for l in &remembered {
-        let other = partner(l, id);
-        if partners.get(&other) != Some(&target) {
-            continue;
+    for &id in ids {
+        for l in links_of(&txn, id).await? {
+            let other = partner(&l, id);
+            if !moving.contains(&other)
+                && !node::Entity::find_by_id(other).one(&txn).await?.is_some_and(|n| n.desk_id == target)
+            {
+                continue;
+            }
+            let kind: EdgeKind = l.kind.parse().unwrap_or_default();
+            new_edges.extend(add_edge(&txn, target, (l.from_node, l.to_node, kind), &mut target_edges, false).await?);
+            let refs = [l.from_ref, l.to_ref].into_iter().flatten();
+            gone_refs.extend(reference::Entity::find().filter(reference::Column::Id.is_in(refs)).all(&txn).await?);
+            moved_link::Entity::delete_by_id(l.id).exec(&txn).await?;
+            reunited.insert(other);
         }
-        let kind: EdgeKind = l.kind.parse().unwrap_or_default();
-        new_edges.extend(add_edge(&txn, target, (l.from_node, l.to_node, kind), &mut target_edges, false).await?);
-        let refs = [l.from_ref, l.to_ref].into_iter().flatten();
-        gone_refs.extend(reference::Entity::find().filter(reference::Column::Id.is_in(refs)).all(&txn).await?);
-        moved_link::Entity::delete_by_id(l.id).exec(&txn).await?;
-        reunited.insert(other);
     }
     reference::Entity::delete_many()
         .filter(reference::Column::Id.is_in(gone_refs.iter().map(|r| r.id)))
@@ -582,8 +609,11 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
 
     // 2. the card's connections on the source desk
     for e in &mine {
-        let outgoing = e.from_node == id;
-        let other = if outgoing { e.to_node } else { e.from_node };
+        let outgoing = moving.contains(&e.from_node);
+        let (id, other) = if outgoing { (e.from_node, e.to_node) } else { (e.to_node, e.from_node) };
+        if moving.contains(&other) {
+            continue;
+        }
         let kind: EdgeKind = e.kind.parse().unwrap_or_default();
         let ends = |a: i64, b: i64| if outgoing { (a, b, kind) } else { (b, a, kind) };
         if Some(other) == portal_id {
@@ -608,7 +638,7 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
         let (mut here, mut there) = (None, None);
         if to_refs && let Some(o) = node::Entity::find_by_id(other).one(&txn).await? {
             let title_here = format!("{} ({})", o.title, source_desk.name);
-            let title_there = format!("{} ({})", n.title, target_desk.name);
+            let title_there = format!("{} ({})", cards[&id].title, target_desk.name);
             here = super::refs::insert_card_link(&txn, id, other, title_here).await?;
             there = super::refs::insert_card_link(&txn, other, id, title_there).await?;
         }
@@ -643,7 +673,7 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
         let still = links_of(&txn, other).await?;
         let mut on_source = false;
         for l in &still {
-            if node::Entity::find_by_id(partner(l, other)).one(&txn).await?.is_some_and(|p| p.desk_id == source && p.id != id) {
+            if node::Entity::find_by_id(partner(l, other)).one(&txn).await?.is_some_and(|p| p.desk_id == source && !moving.contains(&p.id)) {
                 on_source = true;
                 break;
             }
@@ -668,25 +698,42 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
         gone_edges.extend(stale.iter().map(|e| (e.id, target)));
     }
     edge::Entity::delete_many()
+        .filter(edge::Column::DeskId.eq(source))
         .filter(edge::Column::Id.is_in(mine.iter().map(|e| e.id)))
         .exec(&txn)
         .await?;
-    let mut am: node::ActiveModel = n.clone().into();
-    am.desk_id = Set(target);
-    am.version = Set(n.version + 1);
-    am.updated_at = Set(OffsetDateTime::now_utc());
-    let moved = to_api(am.update(&txn).await?)?;
-    let moved_refs = super::refs::of_node(&txn, id, target).await?;
+    let mut moved = Vec::new();
+    let mut moved_refs = Vec::new();
+    for &id in ids {
+        let n = &cards[&id];
+        let mut am: node::ActiveModel = n.clone().into();
+        am.desk_id = Set(target);
+        am.version = Set(n.version + 1);
+        am.updated_at = Set(OffsetDateTime::now_utc());
+        moved.push(to_api(am.update(&txn).await?)?);
+        moved_refs.extend(super::refs::of_node(&txn, id, target).await?);
+    }
+    // A regenerated stand-in can be removed again when another link is restored.
+    let deleted_edges: HashSet<_> = gone_edges.iter().copied().collect();
+    new_edges.retain(|e| !deleted_edges.contains(&(e.id, e.desk_id)));
+    let stayed_refs = new_refs
+        .into_iter()
+        .filter(|r| !moving.contains(&r.node_id))
+        .map(|r| super::refs::to_api(r, source))
+        .collect::<Result<Vec<_>, _>>()?;
     txn.commit().await?;
 
     for (id, desk_id) in gone_edges {
         ctx.publish(Change::EdgeDeleted { id, desk_id });
     }
-    for r in gone_refs.into_iter().filter(|r| r.node_id != id) {
-        ctx.publish(Change::RefDeleted { id: r.id, node_id: r.node_id, desk_id: target });
+    for r in gone_refs {
+        let desk_id = if moving.contains(&r.node_id) { source } else { target };
+        ctx.publish(Change::RefDeleted { id: r.id, node_id: r.node_id, desk_id });
     }
-    ctx.publish(Change::NodeDeleted { id, desk_id: source });
-    ctx.publish(Change::Node(moved.clone()));
+    for n in &moved {
+        ctx.publish(Change::NodeDeleted { id: n.id, desk_id: source });
+        ctx.publish(Change::Node(n.clone()));
+    }
     for r in moved_refs {
         ctx.publish(Change::Ref(r));
     }
@@ -694,8 +741,8 @@ pub async fn move_to(ctx: &Ctx<'_>, id: i64, to: MoveNode) -> Result<Node, ApiEr
         ctx.publish(Change::Edge(e));
     }
     // links on the cards that stayed (those on the moved card went out above)
-    for r in new_refs.into_iter().filter(|r| r.node_id != id) {
-        ctx.publish(Change::Ref(super::refs::to_api(r, source)?));
+    for r in stayed_refs {
+        ctx.publish(Change::Ref(r));
     }
     Ok(moved)
 }

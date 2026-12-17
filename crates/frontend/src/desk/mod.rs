@@ -191,13 +191,16 @@ fn DeskView(desk_id: i64) -> impl IntoView {
         navigate_select(&url, leptos_router::NavigateOptions { replace: true, scroll: false, ..Default::default() });
     });
 
-    // a selected card that gets hidden is deselected
     Effect::new(move |_| {
-        if let Selection::Node(id) = state.selection.get()
-            && state.nodes.with(|m| m.contains_key(&id))
-            && !state.visible(id)
-        {
-            state.selection.set(Selection::None);
+        let selection = state.selection.get();
+        let cards = selection.cards();
+        let visible: Vec<_> = cards
+            .iter()
+            .copied()
+            .filter(|&id| !state.nodes.with(|m| m.contains_key(&id)) || state.visible(id))
+            .collect();
+        if visible.len() != cards.len() {
+            state.selection.set(Selection::from_cards(visible));
         }
     });
 
