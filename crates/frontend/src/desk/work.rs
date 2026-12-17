@@ -56,20 +56,21 @@ fn overall_status(
     if status == NodeStatus::Done {
         return Done;
     }
-    if session == Some(SessionState::Waiting) {
-        return NeedsInput;
-    }
     let mut blocked = status == NodeStatus::Blocked;
     let mut checking = false;
+    let mut queued = false;
     let mut ready = false;
     for ci in checks {
         blocked |= matches!(ci, CiStatus::Failure | CiStatus::NeedsUpdate);
+        queued |= ci == CiStatus::MergeQueued;
         checking |= ci == CiStatus::Pending;
         ready |= ci == CiStatus::Ready;
     }
-    if blocked {
+    if !queued && session == Some(SessionState::Waiting) {
+        NeedsInput
+    } else if blocked {
         Blocked
-    } else if checking || session == Some(SessionState::Active) {
+    } else if queued || checking || session == Some(SessionState::Active) {
         InProgress
     } else if ready {
         Ready
@@ -100,9 +101,6 @@ fn assess_card<'a>(
     if status == NodeStatus::Blocked {
         reasons.push("Card blocked".to_owned());
     }
-    if session == Some(SessionState::Waiting) {
-        reasons.push("Session needs input".to_owned());
-    }
     let checks = refs
         .into_iter()
         .filter(|r| {
@@ -119,6 +117,9 @@ fn assess_card<'a>(
             ci
         }),
     );
+    if status == OverallStatus::NeedsInput {
+        reasons.insert(0, "Session needs input".to_owned());
+    }
     (status, reasons)
 }
 
@@ -402,6 +403,7 @@ mod tests {
         use OverallStatus::*;
         assert!(overall_status(NodeStatus::Todo, None, []) == Pending);
         assert!(overall_status(NodeStatus::Doing, None, [CiStatus::Ready]) == Ready);
+        assert!(overall_status(NodeStatus::Doing, Some(SessionState::Waiting), [CiStatus::MergeQueued]) == InProgress);
         assert!(overall_status(NodeStatus::Doing, None, [CiStatus::Ready, CiStatus::Pending]) == InProgress);
         assert!(overall_status(NodeStatus::Todo, None, [CiStatus::Success]) == Pending);
         assert!(overall_status(NodeStatus::Doing, None, [CiStatus::Ready, CiStatus::Failure]) == Blocked);

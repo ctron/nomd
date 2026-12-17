@@ -273,7 +273,7 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .ref-state-closed { background: #eee6fb; color: #8250df; }
 .ref-key { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ref-chip.ref-pr-ready { background: #dafbe1; border-color: #1a7f37; color: #116329; }
-.ref-chip.ref-pr-pending { background: #fff8c5; border-color: #bf8700; color: #633c01; }
+.ref-chip.ref-pr-pending, .ref-chip.ref-pr-merge_queued { background: #fff8c5; border-color: #bf8700; color: #633c01; }
 .ref-chip.ref-pr-failure { background: #ffebe9; border-color: #cf222e; color: #a40e26; }
 .ref-chip.ref-pr-needs_update { background: #ddf4ff; border-color: #0969da; color: #0550ae; }
 .ref-chip[class*="ref-pr-"] .ref-kind { color: inherit; }
@@ -293,7 +293,7 @@ g.selected .edge { stroke: var(--accent); stroke-width: 3; }
 .ref-popover-ci { display: flex; align-items: center; gap: .4rem; }
 .ref-popover-ci::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
 .ref-popover-ci.ci-success::before, .ref-popover-ci.ci-ready::before { background: #2fae5b; }
-.ref-popover-ci.ci-pending::before { background: #d99a00; }
+.ref-popover-ci.ci-pending::before, .ref-popover-ci.ci-merge_queued::before { background: #d99a00; }
 .ref-popover-ci.ci-failure::before { background: #e5484d; }
 .ref-popover-ci.ci-needs_update::before { background: #3b82f6; }
 .ref-popover-error { color: var(--error); }

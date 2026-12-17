@@ -208,7 +208,7 @@ pub fn spawn(state: web::Data<AppState>, user_id: i64, ids: Option<Vec<i64>>) {
 }
 
 /// References not fetched for a while: of open cards after the refresh
-/// interval (PRs with CI running after a minute), of done cards after a day.
+/// interval (PRs with CI running or in the merge queue after a minute), of done cards after a day.
 /// Returns how many were fetched.
 pub async fn refresh_stale(state: &AppState, now: OffsetDateTime) -> Result<usize, ApiError> {
     let interval = time::Duration::try_from(state.integrations.refresh).unwrap_or(time::Duration::minutes(15));
@@ -222,7 +222,7 @@ pub async fn refresh_stale(state: &AppState, now: OffsetDateTime) -> Result<usiz
                 .add(reference::Column::FetchedAt.lt(open_before))
                 .add(
                     Condition::all()
-                        .add(reference::Column::Ci.eq(CiStatus::Pending.as_str()))
+                        .add(reference::Column::Ci.is_in([CiStatus::Pending.as_str(), CiStatus::MergeQueued.as_str()]))
                         .add(reference::Column::FetchedAt.lt(pending_before)),
                 ),
         )

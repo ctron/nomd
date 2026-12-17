@@ -1,8 +1,8 @@
-//! GitHub REST API (github.com and GitHub Enterprise).
+//! GitHub API (github.com and GitHub Enterprise).
 
 use super::{Conn, FetchError, Item, SEARCH_LIMIT, str_at};
 use nomd_common::api::{CiStatus, NodeKind, RefKind, RefStatus};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// `https://host/owner/repo/(issues|pull)/12` → (owner, repo, 12)
 pub fn parse_url(url: &str) -> Option<(String, String, u64)> {
@@ -21,7 +21,12 @@ pub async fn fetch(c: &Conn<'_>, owner: &str, repo: &str, number: u64) -> Result
     if item.ref_kind == RefKind::GithubPr && item.status != RefStatus::Closed {
         // a token may see the PR but not its checks: then there is no CI status
         item.ci = match ci(c, owner, repo, number).await {
-            Ok(ci) => ci,
+            Ok(ci) => {
+                if ci == Some(CiStatus::MergeQueued) {
+                    item.status = RefStatus::Active;
+                }
+                ci
+            }
             Err(e @ FetchError::RateLimited(_)) => return Err(e),
             Err(_) => None,
         };
@@ -29,9 +34,21 @@ pub async fn fetch(c: &Conn<'_>, owner: &str, repo: &str, number: u64) -> Result
     Ok(item)
 }
 
-/// The combined CI status of a PR's head commit: its check runs (GitHub
-/// Actions, apps) and commit statuses (older CI systems).
+/// Merge queue membership, or the combined checks and statuses of the PR head.
 async fn ci(c: &Conn<'_>, owner: &str, repo: &str, number: u64) -> Result<Option<CiStatus>, FetchError> {
+    if !c.is_anonymous() {
+        let queue = c.github_graphql(&json!({
+            "query": "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { isInMergeQueue } } }",
+            "variables": {"owner": owner, "repo": repo, "number": number},
+        })).await;
+        match queue {
+            Ok(value) if value.pointer("/data/repository/pullRequest/isInMergeQueue").and_then(Value::as_bool) == Some(true) => {
+                return Ok(Some(CiStatus::MergeQueued));
+            }
+            Err(e @ FetchError::RateLimited(_)) => return Err(e),
+            _ => {}
+        }
+    }
     let pr = c.get(&format!("/repos/{owner}/{repo}/pulls/{number}"), &[]).await?;
     let Some(sha) = str_at(&pr, &["head", "sha"]) else { return Ok(None) };
     let runs = c.get(&format!("/repos/{owner}/{repo}/commits/{sha}/check-runs"), &[("per_page", "100")]).await?;

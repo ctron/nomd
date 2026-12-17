@@ -447,7 +447,7 @@ string_enum!(
 
 string_enum!(
     /// Combined check result and merge readiness for a pull request.
-    CiStatus { Success = "success", Pending = "pending", Failure = "failure", Ready = "ready", NeedsUpdate = "needs_update" } default Pending
+    CiStatus { Success = "success", Pending = "pending", Failure = "failure", Ready = "ready", NeedsUpdate = "needs_update", MergeQueued = "merge_queued" } default Pending
 );
 
 // ---------------------------------------------------------------- integrations

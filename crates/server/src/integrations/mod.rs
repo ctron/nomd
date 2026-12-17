@@ -148,6 +148,15 @@ impl Conn<'_> {
         self.send(req).await
     }
 
+    async fn github_graphql(&self, body: &Value) -> Result<Value, FetchError> {
+        let base = self.model.api_url.trim_end_matches('/');
+        let (base, path) = match base.strip_suffix("/api/v3") {
+            Some(host) => (host, "/api/graphql"),
+            None => (base, "/graphql"),
+        };
+        self.send(self.owner.http.post(format!("{base}{path}")).json(body)).await
+    }
+
     async fn send(&self, req: RequestBuilder) -> Result<Value, FetchError> {
         let key = self.limit_key();
         if let Some(until) = self.owner.limits.lock().unwrap().get(&key).copied()

@@ -9,6 +9,7 @@ use nomd_common::api::{CiStatus, Ref, RefKind, RefStatus};
 pub(super) fn ci_label(ci: CiStatus) -> &'static str {
     match ci {
         CiStatus::Success => "CI passed",
+        CiStatus::MergeQueued => "In merge queue",
         CiStatus::Pending => "CI running",
         CiStatus::Ready => "CI passed · Ready to merge",
         CiStatus::NeedsUpdate => "Branch needs updating",

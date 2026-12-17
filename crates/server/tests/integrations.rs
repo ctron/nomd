@@ -46,6 +46,7 @@ struct Mock {
     /// "jira1/KEY-1" → issue
     jira: HashMap<String, Value>,
     rate_limited: bool,
+    queued_pr: Option<u64>,
     /// head sha → (check runs, commit statuses); PR "o/r/4" has head sha "o-r-4"
     checks: HashMap<String, (Value, Value)>,
     /// (path, Authorization header)
@@ -95,6 +96,13 @@ async fn mock(req: HttpRequest, body: web::Bytes, m: web::Data<Shared>) -> HttpR
             .insert_header(("x-ratelimit-remaining", "0"))
             .insert_header(("x-ratelimit-reset", (OffsetDateTime::now_utc().unix_timestamp() + 3600).to_string()))
             .json(json!({"message": "API rate limit exceeded"})),
+        ["gh", "graphql"] if authz.as_deref() == Some(GOOD) => {
+            let query: Value = serde_json::from_slice(&body).unwrap();
+            let number = query["variables"]["number"].as_u64().unwrap();
+            HttpResponse::Ok().json(json!({
+                "data": {"repository": {"pullRequest": {"isInMergeQueue": m.queued_pr == Some(number)}}}
+            }))
+        }
         ["gh", "user"] => HttpResponse::Ok().json(json!({"login": "alice-gh"})),
         ["gh", "rate_limit"] => HttpResponse::Ok().json(json!({"resources": {"core": {"remaining": 59}}})),
         ["gh", "repos", o, r, "issues", n] => {
@@ -342,6 +350,17 @@ async fn ci_of_open_prs() {
     let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", desk.id), json!(null));
     assert_eq!(snap.refs.iter().find(|r| r.key == "o/r#4").unwrap().ci, Some(CiStatus::Failure));
     assert_eq!(service::ref_sync::refresh_stale(&state, now + time::Duration::minutes(4)).await.unwrap(), 0, "failed: settled");
+
+    m.lock().unwrap().queued_pr = Some(5);
+    let refs: Vec<Ref> = json_of!(app, post, &ta, format!("{refs_uri}/refresh"), json!(null));
+    let queued = refs.iter().find(|r| r.key == "o/r#5").unwrap();
+    assert_eq!((queued.ci, queued.status), (Some(CiStatus::MergeQueued), Some(RefStatus::Active)));
+
+    m.lock().unwrap().queued_pr = None;
+    assert_eq!(service::ref_sync::refresh_stale(&state, now + time::Duration::minutes(2)).await.unwrap(), 1);
+    let snap: DeskSnapshot = json_of!(app, get, &ta, format!("/api/desks/{}/snapshot", desk.id), json!(null));
+    let dequeued = snap.refs.iter().find(|r| r.key == "o/r#5").unwrap();
+    assert_eq!((dequeued.ci, dequeued.status), (None, Some(RefStatus::Open)));
 }
 
 #[actix_web::test]
